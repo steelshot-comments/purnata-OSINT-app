@@ -25,7 +25,7 @@
     try {
       isLoading = true;
       const idsToDelete = targetNodes.map((n) => n.id);
-      await invoke("delete_nodes_bulk", { ids: idsToDelete });
+      await invoke("delete_node_from_graph", { ids: idsToDelete });
       graph.clearSelection();
       selectedCount = 0;
       await graph.loadData();
@@ -141,7 +141,7 @@
       onReset={() => fetchGraphData()}
       onFit={() => cy?.fit()}
       onChangeLayout={(n) => cy?.layout({name: n}).run()}
-      onAddNode={() => goto("add-node")}
+      onAddNode={() => goto("/home/projects/addNode/")}
       onSearch={() => goto("search")}
       zoomIn={() => cy?.zoom(cy.zoom() * 1.2)}
       zoomOut={() => cy?.zoom(cy.zoom() * 0.8)}

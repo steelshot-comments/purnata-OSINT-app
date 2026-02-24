@@ -30,10 +30,29 @@
     });
   }
 
+  function isNodeValid(node: any) {
+    const vals = Object.values(node.properties);
+    // Logic: At least one property must be filled and label must exist
+    return node.label && vals.some(v => v && String(v).trim() !== "");
+  }
+
+  // Reactive state to check if the whole form is valid
+  const isFormValid = $derived(nodeQueue.every(isNodeValid));
+
   async function submitAll() {
+    // Final defensive check
+    const invalidIndex = nodeQueue.findIndex(n => !isNodeValid(n));
+    
+    if (invalidIndex !== -1) {
+      alert(`Node #${invalidIndex + 1} is empty or missing required information.`);
+      return;
+    }
+
     try {
       for (const node of nodeQueue) {
-        await invoke("add_node_to_graph", node);
+        // We remove the UI helper 'isNew' before sending to Rust
+        const { isNew, ...payload } = node;
+        await invoke("add_node_to_graph", payload);
       }
       history.back();
     } catch (error) {
@@ -55,7 +74,7 @@
     <h1 class="ml-4 text-xl font-medium">Create Nodes</h1>
   </header>
 
-  <main class="grow p-6 max-w-2xl w-full mx-auto space-y-6" in:fade>
+  <main class="grow p-6 max-w-2xl w-full mx-auto space-y-6">
     <div class="flex items-center justify-between mb-2">
       <h2 class="text-slate-400 text-sm font-medium uppercase tracking-wider">
         Node List
@@ -84,17 +103,21 @@
   </main>
 
   <footer class="p-6 bg-[#12181b] border-t border-white/5 flex gap-4">
-    <button
-      onclick={() => history.back()}
-      class="flex-1 py-3 bg-white/5 text-slate-400 font-semibold rounded-xl hover:bg-white/10 transition-all"
-    >
-      Cancel
-    </button>
-    <button
-      onclick={submitAll}
-      class="flex-2 py-3 bg-teal-500/20 text-teal-400 font-bold rounded-xl border border-teal-500/30 hover:bg-teal-500/30 transition-all active:scale-[0.98]"
-    >
-      Submit to Graph
-    </button>
-  </footer>
+  <button
+    onclick={() => history.back()}
+    class="flex-1 py-3 bg-white/5 text-slate-400 font-semibold rounded-xl hover:bg-white/10 transition-all"
+  >
+    Cancel
+  </button>
+  <button
+    onclick={submitAll}
+    disabled={!isFormValid}
+    class="flex-2 py-3 font-bold rounded-xl border transition-all active:scale-[0.98]
+      {isFormValid 
+        ? 'bg-teal-500/20 text-teal-400 border-teal-500/30 hover:bg-teal-500/30' 
+        : 'bg-slate-800 text-slate-600 border-white/5 cursor-not-allowed opacity-50'}"
+  >
+    {isFormValid ? 'Submit to Graph' : 'Please Fill All Nodes'}
+  </button>
+</footer>
 </div>
