@@ -1,73 +1,55 @@
 <script lang="ts">
-  import {
-    ChevronDown,
-    Database,
-    GitBranch,
-    Search,
-    Info,
-  } from "lucide-svelte";
+  import { ChevronDown, ChevronRight } from "lucide-svelte";
   let { data = $bindable() } = $props<{
     data: { nodes: any[]; edges: any[] };
   }>();
 
-  console.log(data);
-
-  // State to track which sections are open
   let openSections = $state({ nodes: true, edges: false });
 
-  // Helper to format property values
   function formatValue(val: any): string {
     if (typeof val === "object") return JSON.stringify(val);
     return String(val);
   }
 </script>
 
-<div
-  class="w-full h-full flex flex-col border border-white/10 rounded-xl overflow-hidden bg-slate-900 text-sm"
->
+<div class="flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-background text-sm">
   <button
     onclick={() => (openSections.nodes = !openSections.nodes)}
-    class="w-full flex items-center justify-between p-4 bg-slate-800 hover:bg-slate-700 transition-colors border-b border-white/5"
+    class="flex w-full items-center justify-between border-b border-border/60 bg-card p-4 transition-colors hover:bg-accent"
   >
     <div class="flex items-center gap-2">
-      <span class="text-teal-400">●</span>
-      <span class="font-bold text-white text-lg">Nodes</span>
-      <span class="bg-slate-900 px-2 py-0.5 rounded text-xs text-slate-400"
-        >{data.nodes.length}</span
-      >
+      <span class="text-accent-foreground">●</span>
+      <span class="text-lg font-bold text-foreground">Nodes</span>
+      <span class="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+        {data.nodes.length}
+      </span>
     </div>
-    <span
-      class="transform transition-transform {openSections.nodes
-        ? 'rotate-180'
-        : ''}">
-        <ChevronDown size={16} class="text-slate-400" />
-        </span
-    >
+    {#if openSections.nodes}
+      <ChevronDown size={16} class="text-muted-foreground" />
+    {:else}
+      <ChevronRight size={16} class="text-muted-foreground" />
+    {/if}
   </button>
 
   {#if openSections.nodes}
-    <div class="overflow-x-auto max-h-[60vh] custom-scrollbar">
-      <table class="w-full text-left border-collapse">
+    <div class="custom-scrollbar max-h-[60vh] overflow-x-auto">
+      <table class="w-full border-collapse text-left">
         <thead>
-          <tr
-            class="bg-slate-900 text-slate-400 uppercase text-[10px] tracking-wider"
-          >
-            <th class="p-3 border-b border-white/5">ID</th>
-            <th class="p-3 border-b border-white/5">Labels</th>
-            <th class="p-3 border-b border-white/5">Properties</th>
+          <tr class="bg-muted text-[10px] uppercase tracking-wider text-muted-foreground">
+            <th class="border-b border-border/60 p-3">ID</th>
+            <th class="border-b border-border/60 p-3">Labels</th>
+            <th class="border-b border-border/60 p-3">Properties</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-white/5">
+        <tbody class="divide-y divide-border/60">
           {#each data.nodes as node}
-            <tr class="hover:bg-white/5 transition-colors">
-              <td class="p-3 font-mono text-teal-300 text-[10px] break-all">
+            <tr class="transition-colors hover:bg-accent/40">
+              <td class="break-all p-3 font-mono text-[10px] text-accent-foreground">
                 {node.data.id}
               </td>
 
               <td class="p-3">
-                <span
-                  class="bg-teal-500/20 text-teal-300 px-2 py-0.5 rounded-full text-[10px]"
-                >
+                <span class="rounded-full bg-primary/20 px-2.5 py-0.5 text-[10px] font-medium text-accent-foreground">
                   {node.data.label || node.classes}
                 </span>
               </td>
@@ -76,13 +58,11 @@
                 <div class="grid grid-cols-1 gap-1">
                   {#each Object.entries(node.data.properties || {}) as [key, val]}
                     <div class="flex gap-2 text-[11px]">
-                      <span class="text-slate-500 font-bold lowercase"
-                        >{key}:</span
-                      >
-                      <span class="text-slate-200">{formatValue(val)}</span>
+                      <span class="font-bold lowercase text-subtle">{key}:</span>
+                      <span class="text-foreground">{formatValue(val)}</span>
                     </div>
                   {:else}
-                    <span class="text-slate-600 italic">No properties</span>
+                    <span class="italic text-subtle">No properties</span>
                   {/each}
                 </div>
               </td>
@@ -95,54 +75,49 @@
 
   <button
     onclick={() => (openSections.edges = !openSections.edges)}
-    class="w-full flex items-center justify-between p-4 bg-slate-800 hover:bg-slate-700 transition-colors border-t border-white/10"
+    class="flex w-full items-center justify-between border-t border-border bg-card p-4 transition-colors hover:bg-accent"
   >
     <div class="flex items-center gap-2">
-      <span class="text-amber-400">➔</span>
-      <span class="font-bold text-white text-lg">Edges (Relationships)</span>
-      <span class="bg-slate-900 px-2 py-0.5 rounded text-xs text-slate-400"
-        >{data.edges.length}</span
-      >
+      <span class="text-select">➔</span>
+      <span class="text-lg font-bold text-foreground">Edges (Relationships)</span>
+      <span class="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+        {data.edges.length}
+      </span>
     </div>
-    <span
-      class="transform transition-transform {openSections.edges
-        ? 'rotate-180'
-        : ''}">
-        <ChevronDown size={16} class="text-slate-400" />
-        
-        </span
-    >
+    {#if openSections.edges}
+      <ChevronDown size={16} class="text-muted-foreground" />
+    {:else}
+      <ChevronRight size={16} class="text-muted-foreground" />
+    {/if}
   </button>
 
   {#if openSections.edges}
-    <div class="overflow-x-auto max-h-[40vh] custom-scrollbar">
-      <table class="w-full text-left border-collapse">
+    <div class="custom-scrollbar max-h-[40vh] overflow-x-auto">
+      <table class="w-full border-collapse text-left">
         <thead>
-          <tr
-            class="bg-slate-800/50 text-slate-400 uppercase text-[10px] tracking-wider"
-          >
-            <th class="p-3 border-b border-white/5">Source</th>
-            <th class="p-3 border-b border-white/5">Type</th>
-            <th class="p-3 border-b border-white/5">Target</th>
-            <th class="p-3 border-b border-white/5">Properties</th>
+          <tr class="bg-muted text-[10px] uppercase tracking-wider text-muted-foreground">
+            <th class="border-b border-border/60 p-3">Source</th>
+            <th class="border-b border-border/60 p-3">Type</th>
+            <th class="border-b border-border/60 p-3">Target</th>
+            <th class="border-b border-border/60 p-3">Properties</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-white/5">
+        <tbody class="divide-y divide-border/60">
           {#each data.edges as edge}
-            <tr class="hover:bg-white/5 transition-colors">
-              <td class="p-3 font-mono text-slate-400">{edge.source}</td>
+            {@const src = edge.data?.source ?? edge.source}
+            {@const tgt = edge.data?.target ?? edge.target}
+            {@const relType = edge.data?.label ?? edge.rel_type}
+            {@const props = edge.data?.properties ?? edge.properties ?? {}}
+            <tr class="transition-colors hover:bg-accent/40">
+              <td class="p-3 font-mono text-muted-foreground">{src}</td>
               <td class="p-3">
-                <span
-                  class="bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded text-[10px] font-bold"
-                >
-                  {edge.rel_type}
+                <span class="rounded bg-select/20 px-2 py-0.5 text-[10px] font-bold text-select">
+                  {relType}
                 </span>
               </td>
-              <td class="p-3 font-mono text-slate-400">{edge.target}</td>
-              <td class="p-3 text-xs text-slate-400">
-                {Object.keys(edge.properties).length > 0
-                  ? JSON.stringify(edge.properties)
-                  : "—"}
+              <td class="p-3 font-mono text-muted-foreground">{tgt}</td>
+              <td class="p-3 text-xs text-muted-foreground">
+                {Object.keys(props).length > 0 ? JSON.stringify(props) : "—"}
               </td>
             </tr>
           {/each}
@@ -159,7 +134,6 @@
     z-index: 10;
   }
 
-  /* Thin scrollbar for a cleaner look */
   .custom-scrollbar::-webkit-scrollbar {
     width: 6px;
   }

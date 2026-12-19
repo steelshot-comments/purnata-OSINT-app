@@ -1,41 +1,59 @@
 @import "tailwindcss";
 
+@theme {
+    /* Semantic tokens (mapped to Purnata OSINT dark-teal palette) */
+    --color-background: #0f171a;
+    --color-foreground: #f1f5f9;
+    --color-card: #1a2a26;
+    --color-card-foreground: #f1f5f9;
+    --color-popover: #1a2a26;
+    --color-popover-foreground: #f1f5f9;
+    --color-primary: #449982;
+    --color-primary-foreground: #ffffff;
+    --color-secondary: #223a35;
+    --color-secondary-foreground: #e2e8f0;
+    --color-muted: #12181b;
+    --color-muted-foreground: #94a3b8;
+    --color-accent: #223a35;
+    --color-accent-foreground: #2dd4bf;
+    --color-destructive: #fca5a5;
+    --color-destructive-foreground: #1c1917;
+    --color-warning: #fef08a;
+    --color-warning-foreground: #1c1917;
+    --color-select: #fbbf24;
+    --color-border: rgba(255, 255, 255, 0.1);
+    --color-input: rgba(255, 255, 255, 0.14);
+    --color-ring: #2dd4bf;
+    --color-subtle: #6e7681;
+}
 
 @layer base {
-
     * {
         filter: none !important;
         backdrop-filter: none !important;
+    }
+
+    *:not([data-bits-floating-content-wrapper]) {
         transform: none !important;
     }
 
-
     :root {
-        --nav-bg: black;
-        --bg: black;
+        --nav-bg: var(--color-card);
+        --bg: var(--color-background);
     }
 
     body {
         width: 100vw;
         height: 100vh;
+        background-color: var(--color-background);
+        color: var(--color-foreground);
     }
 
     h1 {
-        @apply text-4xl;
+        @apply text-4xl font-semibold tracking-tight;
     }
-    
+
     button {
         cursor: pointer;
-    }
-}
-
-@layer utilities {
-
-    .floating {
-        @apply absolute z-10 bottom-20 right-5;
-    }
-
-    .floating-button {
-        @apply w-14 h-14 rounded-full bg-teal-600 text-3xl cursor-pointer text-white shadow-lg shadow-zinc-400 grid place-items-center;
     }
 }

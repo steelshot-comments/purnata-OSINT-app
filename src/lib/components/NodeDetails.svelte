@@ -1,95 +1,63 @@
 <script lang="ts">
   import { graph } from "$lib/graph/graph.svelte";
-  import TransformButton from "$lib/components/TransformButton.svelte";
-  import { fly } from "svelte/transition";
-  import { X, Database, ChevronDown, ChevronRight } from "lucide-svelte";
-
-  // Track which accordion item is open. Default to the first one.
-  let expandedId = $state<string | null>(null);
-
-  // Auto-expand the first node if the selection changes
-  $effect(() => {
-    if (graph.selectedNodes.length > 0 && !expandedId) {
-      expandedId = graph.selectedNodes[0].id;
-    }
-  });
-
-  function toggle(id: string) {
-    expandedId = expandedId === id ? null : id;
-  }
+  import {
+    IconButton,
+    Collapsible,
+    CollapsibleTrigger,
+    CollapsibleContent,
+  } from "$lib/components/primitives";
+  import { Database, X } from "lucide-svelte";
 </script>
 
-{#if graph.selectedNodes.length > 0}
-  <aside 
-    transition:fly={{ x: 300, duration: 300 }}
-    class="fixed right-0 top-0 h-full w-80 bg-[#0f171a] border-l border-white/10 shadow-2xl z-50 flex flex-col"
-  >
-    <div class="p-4 border-b border-white/5 flex justify-between items-center bg-white/5">
-      <div class="flex items-center gap-2">
-        <Database size={16} class="text-teal-400" />
-        <span class="text-xs font-bold uppercase tracking-wider text-slate-300">
-            Inspector ({graph.selectedNodes.length})
-        </span>
-      </div>
-      <button onclick={() => graph.clearSelection()} class="text-slate-500 hover:text-white">
-        <X size={20} />
-      </button>
+<aside class="flex h-full w-72 shrink-0 flex-col border-r border-border bg-background">
+  <div class="flex shrink-0 items-center justify-between border-b border-border bg-card px-4 py-3">
+    <div class="flex items-center gap-2">
+      <Database size={15} class="text-accent-foreground" />
+      <span class="text-xs font-bold uppercase tracking-wider text-foreground">
+        Selected ({graph.selectedNodes.length})
+      </span>
     </div>
+    {#if graph.selectedNodes.length > 0}
+      <IconButton size="sm" label="Clear selection" onclick={() => graph.clearSelection()}>
+        {#snippet icon()}<X />{/snippet}
+      </IconButton>
+    {/if}
+  </div>
 
-    <div class="flex-1 overflow-y-auto custom-scrollbar">
-      {#each graph.selectedNodes as node (node.id)}
-        <div class="border-b border-white/5">
-          <button 
-            onclick={() => toggle(node.id)}
-            class="w-full flex items-center gap-3 p-4 hover:bg-white/5 transition-colors text-left"
-          >
-            {#if expandedId === node.id}
-                <ChevronDown size={14} class="text-slate-500" />
-            {:else}
-                <ChevronRight size={14} class="text-slate-500" />
-            {/if}
-            <div class="overflow-hidden">
-                <p class="text-sm font-medium text-slate-200 truncate">{node.label}</p>
-                <p class="text-[10px] text-teal-500/70 font-mono truncate">{node.id}</p>
-            </div>
-          </button>
+  <div class="custom-scrollbar flex-1 overflow-y-auto">
+    {#if graph.selectedNodes.length === 0}
+      <div class="p-4 text-xs text-muted-foreground">
+        Select a node on the canvas to inspect its properties.
+      </div>
+    {:else}
+      {#each graph.selectedNodes as node, i (node.id)}
+        <div class="border-b border-border/60">
+          <Collapsible open={i === 0}>
+            <CollapsibleTrigger>
+              <div class="min-w-0 overflow-hidden">
+                <p class="truncate text-sm font-medium text-foreground">{node.label}</p>
+                <p class="truncate font-mono text-[10px] text-accent-foreground/70">{node.id}</p>
+              </div>
+            </CollapsibleTrigger>
 
-          {#if expandedId === node.id}
-            <div class="p-4 pt-0 space-y-4 bg-black/10">
-              <section>
-                <p class="text-[9px] text-slate-500 font-bold uppercase mb-2">Properties</p>
-                <div class="space-y-1.5">
-                  {#each Object.entries(node.properties || {}) as [key, value]}
-                    <div class="bg-black/30 p-2 rounded border border-white/5">
-                      <p class="text-[8px] text-teal-500/50 font-mono uppercase leading-tight">{key}</p>
-                      <p class="text-xs text-slate-300 break-all">{value}</p>
-                    </div>
-                  {/each}
-                </div>
-              </section>
-
-              {#if graph.getActionsForNode(node.primaryLabel).length > 0}
-                <section class="pt-3 border-t border-white/5">
-                  <p class="text-[9px] text-slate-500 font-bold uppercase mb-2">Transforms</p>
-                  <div class="grid gap-2">
-                    {#each graph.getActionsForNode(node.primaryLabel) as action}
-                      <TransformButton
-                        text={action.label} 
-                        source={action.tool} 
-                        nodeID={node.id}
-                        query={node.properties[action.queryField]}
-                      />
-                    {/each}
+            <CollapsibleContent>
+              <div class="space-y-1.5">
+                {#each Object.entries(node.properties || {}) as [key, value]}
+                  <div class="rounded-lg border border-border/60 bg-muted p-2">
+                    <p class="font-mono text-[9px] uppercase leading-tight text-accent-foreground/60">{key}</p>
+                    <p class="break-all text-xs text-foreground">{value}</p>
                   </div>
-                </section>
-              {/if}
-            </div>
-          {/if}
+                {:else}
+                  <p class="text-xs italic text-subtle">No properties</p>
+                {/each}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
         </div>
       {/each}
-    </div>
-  </aside>
-{/if}
+    {/if}
+  </div>
+</aside>
 
 <style>
   .custom-scrollbar::-webkit-scrollbar { width: 4px; }

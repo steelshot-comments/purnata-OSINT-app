@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import cytoscape, { type Core } from "cytoscape";
+import { getCurrentUser } from "$lib/auth";
 
 export function createCy(container: HTMLElement, elements: any): Core {
   return cytoscape({
@@ -58,6 +59,7 @@ export function setSelectionMode(cy: Core | null, isSelectMode: boolean) {
 }
 
 class GraphState {
+  currentProjectId = $state<string | null>(null);
   nodes = $state<any[]>([]);
   edges = $state<any[]>([]);
   actionMap = $state<Record<string, any>>({});
@@ -92,10 +94,17 @@ class GraphState {
     }))
   });
 
-  async loadData() {
+  async loadData(projectId?: string) {
+    const pid = projectId ?? this.currentProjectId;
+    const user = getCurrentUser();
+    if (!pid || !user) return;
+    this.currentProjectId = pid;
     this.isLoading = true;
     try {
-      const rawGraph: string = await invoke("fetch_graph");
+      const rawGraph: string = await invoke("fetch_graph", {
+        userId: String(user.user_id),
+        projectId: pid,
+      });
       const graphData = JSON.parse(rawGraph);
       this.nodes = graphData.nodes;
       this.edges = graphData.edges;

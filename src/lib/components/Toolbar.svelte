@@ -1,17 +1,10 @@
 <script lang="ts">
-  import { Toolbar } from "@svar-ui/svelte-toolbar";
-  import { WillowDark, RadioButtonGroup } from "@svar-ui/svelte-core";
-
-  const layouts = [
-    { id: "grid", label: "Grid" },
-    { id: "cose", label: "Force Directed" },
-    { id: "circle", label: "Circle" },
-    { id: "concentric", label: "Concentric" },
-    { id: "random", label: "Random" },
-  ];
-
-  let selectedLayout = $state("grid");
-  
+  import {
+    Toolbar as UiToolbar,
+    Button,
+    IconButton,
+    Separator,
+  } from "$lib/components/primitives";
   import {
     Focus,
     Search,
@@ -24,10 +17,16 @@
     CopyPlus,
     Pencil,
     ZoomIn,
-    ZoomOut
+    ZoomOut,
+    Funnel,
+    Shuffle,
+    LayoutGrid,
+    Network,
+    Orbit,
+    CirclePile,
+    Check,
   } from "lucide-svelte";
 
-  // Added selectedCount to the props destructuring and type definition
   let {
     onToggleView,
     onReset,
@@ -37,11 +36,13 @@
     onToggleSelect,
     isSelectMode,
     selectedNode,
-    selectedCount = 0, // Default to 0
+    selectedCount = 0,
     onDelete,
     onChangeLayout,
     zoomIn,
     zoomOut,
+    availableLabels = [],
+    activeFilters = $bindable([]),
   } = $props<{
     onToggleView: () => void;
     onReset: () => void;
@@ -56,148 +57,147 @@
     onChangeLayout: (name: string) => void;
     zoomIn: () => void;
     zoomOut: () => void;
+    availableLabels: string[];
+    activeFilters: string[];
   }>();
 
-  // Helper function to check if anything is active for bulk actions
+  let filterOpen = $state(false);
   const hasSelection = $derived(selectedCount > 0 || !!selectedNode);
 
-  const items: any[] = $derived([
-    {
-      id: "back",
-      comp: ChevronLeft,
-      handler: () => history.back(),
-      css: "icon-btn",
-    },
-    {
-      id: "search",
-      comp: Search,
-      handler: onSearch,
-      css: "icon-btn",
-    },
-    { comp: "separator" },
-    {
-      id: "toggleView",
-      comp: TableIcon,
-      handler: onToggleView,
-      css: "icon-btn",
-    },
-    {
-      id: "selectMode",
-      comp: SquareDashedMousePointer,
-      handler: onToggleSelect,
-      css: `icon-btn ${isSelectMode ? "select-mode-active" : ""}`,
-    },
-    {comp: "separator"},
-    {
-      id: "zoom-in",
-      comp: ZoomIn,
-      handler: zoomIn,
-      css: "icon-btn",
-    },
-    {
-      id: "zoom-out",
-      comp: ZoomOut,
-      handler: zoomOut,
-      css: "icon-btn",
-    },
-    {
-      id: "fit",
-      comp: Focus,
-      handler: onFit,
-      css: "icon-btn",
-    },
-    {comp: "separator"},
-    {
-      id: "reset",
-      comp: RotateCcw,
-      handler: onReset,
-      css: "icon-btn",
-    },
-    { comp: "separator" },
-    {
-      id: "layout",
-      comp: RadioButtonGroup,
-      css: "flex items-center gap-2",
-      tooltip: "Layout Options",
-      props: {
-        value: selectedLayout,
-        options: layouts,
-        onChange: (val: string) => {
-          selectedLayout = val;
-          onChangeLayout(val);
-        },
-      },
-    },
-    { comp: "separator" },
-    {
-      id: "addNode",
-      comp: CirclePlus,
-      text: "Add Node",
-      css: "icon-btn add-node-btn",
-      handler: onAddNode,
-    },
-    {
-      id: "edit",
-      comp: Pencil,
-      // Enabled only for a single node selection usually, but keeping logic consistent
-      css: `icon-btn ${!hasSelection ? 'opacity-30 pointer-events-none' : ''}`,
-    },
-    {
-      id: "duplicate",
-      comp: CopyPlus,
-      css: `icon-btn ${!hasSelection ? 'opacity-30 pointer-events-none' : ''}`,
-    },
-    {
-      id: "delete",
-      comp: Trash2,
-      handler: onDelete,
-      // Now enables if EITHER a node is in the inspector OR multiple are selected in Cy
-      css: `icon-btn delete-btn ${!hasSelection ? 'opacity-30 pointer-events-none' : ''}`,
-    },
-  ]);
+  function toggleFilter(label: string) {
+    if (activeFilters.includes(label)) {
+      activeFilters = activeFilters.filter((l: string) => l !== label);
+    } else {
+      activeFilters = [...activeFilters, label];
+    }
+  }
 </script>
 
-<WillowDark>
-    <Toolbar {items} />
-</WillowDark>
+<UiToolbar>
+  <IconButton label="Back" onclick={() => history.back()}>
+    {#snippet icon()}<ChevronLeft />{/snippet}
+  </IconButton>
+  <IconButton label="Search" onclick={onSearch}>
+    {#snippet icon()}<Search />{/snippet}
+  </IconButton>
 
-<style lang="postcss">
-  :global(.svar-toolbar .svar-toolbar-items) {
-    width: 100% !important;
-  }
+  <Separator orientation="vertical" />
 
-  :global(.icon-btn) {
-    width: 38px;
-    height: 38px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    color: #94a3b8;
-    border-radius: 8px;
-    transition: all 0.2s ease;
-  }
+  <IconButton label="Toggle table view" onclick={onToggleView}>
+    {#snippet icon()}<TableIcon />{/snippet}
+  </IconButton>
+  <IconButton
+    variant={isSelectMode ? "warning" : "ghost"}
+    label="Box select mode"
+    onclick={onToggleSelect}
+  >
+    {#snippet icon()}<SquareDashedMousePointer />{/snippet}
+  </IconButton>
 
-  :global(.icon-btn:hover) {
-    color: #f1f5f9;
-    background: rgba(255, 255, 255, 0.08);
-  }
+  <Separator orientation="vertical" />
 
-  :global(.select-mode-active) {
-    color: #fbbf24 !important;
-    background: rgba(251, 191, 36, 0.15) !important;
-    border: 1px solid rgba(251, 191, 36, 0.3);
-  }
+  <IconButton label="Zoom in" onclick={zoomIn}>
+    {#snippet icon()}<ZoomIn />{/snippet}
+  </IconButton>
+  <IconButton label="Zoom out" onclick={zoomOut}>
+    {#snippet icon()}<ZoomOut />{/snippet}
+  </IconButton>
+  <IconButton label="Fit graph" onclick={onFit}>
+    {#snippet icon()}<Focus />{/snippet}
+  </IconButton>
 
-  :global(.add-node-btn):hover {
-    background-color: rgba(20, 184, 166, 0.3) !important;
-    color: #2dd4bf !important;
-    border: 1px solid rgba(20, 184, 166, 0.4) !important;
-  }
+  <Separator orientation="vertical" />
 
-  :global(.delete-btn:hover) {
-    background-color: rgba(239, 68, 68, 0.1);
-    color: rgb(248, 113, 113);
-    border: 1px solid rgba(239, 68, 68, 0.2);
-  }
-</style>
+  <IconButton label="Refresh graph" onclick={onReset}>
+    {#snippet icon()}<RotateCcw />{/snippet}
+  </IconButton>
+
+  <Separator orientation="vertical" />
+
+  <IconButton label="Grid layout" onclick={() => onChangeLayout("grid")}>
+    {#snippet icon()}<LayoutGrid />{/snippet}
+  </IconButton>
+  <IconButton label="Force directed layout" onclick={() => onChangeLayout("cose")}>
+    {#snippet icon()}<Network />{/snippet}
+  </IconButton>
+  <IconButton label="Circle layout" onclick={() => onChangeLayout("circle")}>
+    {#snippet icon()}<Orbit />{/snippet}
+  </IconButton>
+  <IconButton label="Concentric layout" onclick={() => onChangeLayout("concentric")}>
+    {#snippet icon()}<CirclePile />{/snippet}
+  </IconButton>
+  <IconButton label="Random layout" onclick={() => onChangeLayout("random")}>
+    {#snippet icon()}<Shuffle />{/snippet}
+  </IconButton>
+
+  <Separator orientation="vertical" />
+
+  <Button variant="accent" size="sm" rounded="lg" onclick={onAddNode}>
+    {#snippet leftIcon()}<CirclePlus />{/snippet}
+    Add Node
+  </Button>
+  <IconButton label="Edit node" disabled={!hasSelection}>
+    {#snippet icon()}<Pencil />{/snippet}
+  </IconButton>
+  <IconButton label="Duplicate node" disabled={!hasSelection}>
+    {#snippet icon()}<CopyPlus />{/snippet}
+  </IconButton>
+  <IconButton
+    variant={hasSelection ? "destructive" : "ghost"}
+    label="Delete selected nodes"
+    disabled={!hasSelection}
+    onclick={onDelete}
+  >
+    {#snippet icon()}<Trash2 />{/snippet}
+  </IconButton>
+
+  <Separator orientation="vertical" />
+
+  <div class="relative">
+    <Button
+      variant={activeFilters.length > 0 ? "accent" : "secondary"}
+      size="sm"
+      rounded="lg"
+      onclick={() => (filterOpen = !filterOpen)}
+    >
+      {#snippet leftIcon()}<Funnel />{/snippet}
+      Filter{activeFilters.length > 0 ? ` (${activeFilters.length})` : ""}
+    </Button>
+
+    {#if filterOpen}
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+      <div class="fixed inset-0 z-40" onclick={() => (filterOpen = false)}></div>
+      <div class="absolute left-0 top-full z-50 mt-2 min-w-48 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-2xl">
+        {#if availableLabels.length === 0}
+          <p class="px-2 py-1.5 text-xs text-subtle">No labels available</p>
+        {:else}
+          {#each availableLabels as label}
+            {@const isActive = activeFilters.includes(label)}
+            <button
+              type="button"
+              onclick={() => toggleFilter(label)}
+              class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-accent {isActive ? 'text-accent-foreground' : 'text-foreground'}"
+            >
+              <span>{label}</span>
+              {#if isActive}
+                <Check size={14} />
+              {/if}
+            </button>
+          {/each}
+          {#if activeFilters.length > 0}
+            <div class="my-1.5">
+              <Separator />
+            </div>
+            <button
+              type="button"
+              onclick={() => (activeFilters = [])}
+              class="w-full rounded-lg px-2.5 py-1 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              Clear filters
+            </button>
+          {/if}
+        {/if}
+      </div>
+    {/if}
+  </div>
+</UiToolbar>
