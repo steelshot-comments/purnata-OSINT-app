@@ -1,20 +1,26 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import Toolbar from "$lib/components/Toolbar.svelte";
-  import { onMount, onDestroy, tick } from "svelte";
-  import type { Core } from "cytoscape";
+  import { onMount, onDestroy } from "svelte";
   import Table from "$lib/components/Table.svelte";
+  import GraphCanvas from "$lib/components/GraphCanvas.svelte";
+  import GraphTabs from "$lib/components/projects/graph/GraphTabs.svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/stores";
-  import { graph, createCy, setSelectionMode } from "$lib/graph/graph.svelte";
+  import { graph } from "$lib/graph/graph.svelte";
   import NodeDetails from "$lib/components/NodeDetails.svelte";
   import TransformsPanel from "$lib/components/TransformsPanel.svelte";
+  import { IconButton } from "$lib/components/primitives";
+  import { CheckCircle2, Loader2, X, XCircle } from "lucide-svelte";
   import { getCurrentUser } from "$lib/auth";
 
   const projectId = $derived($page.params.slug);
 
   let isLoading = $state(true);
   let viewMode = $state<"graph" | "table">("graph");
+  let isExploreView = $state(false);
+  let unlistenMenu: UnlistenFn | null = null;
   let selectedCount = $state(0);
   let activeFilters = $state<string[]>([]);
 
@@ -41,17 +47,97 @@
       }
       isLoading = true;
       const idsToDelete = targetNodes.map((n) => n.id);
+      const activeGraphId = graph.activeGraphId ?? projectId;
       await invoke("delete_node_from_graph", {
         userId: String(user.user_id),
         projectId,
+        graphId: activeGraphId,
         ids: idsToDelete,
       });
       graph.clearSelection();
       selectedCount = 0;
-      await graph.loadData(projectId);
-      await fetchGraphData();
+      await graph.loadData(projectId, activeGraphId);
     } catch (e) {
       console.error("Bulk delete failed:", e);
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  async function handleDuplicate() {
+    const targetNodes = graph.selectedNodes;
+    if (targetNodes.length === 0) return;
+    try {
+      isLoading = true;
+      await graph.duplicateNodes(targetNodes.map((n) => n.id));
+    } catch (e) {
+      console.error("Duplicate failed:", e);
+      alert(typeof e === "string" ? e : "Failed to duplicate node(s)");
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  async function handleMoveToGraph(targetGraphId: string) {
+    const targetNodes = graph.selectedNodes;
+    if (targetNodes.length === 0) return;
+    try {
+      isLoading = true;
+      await graph.moveNodes(
+        targetNodes.map((n) => n.id),
+        targetGraphId,
+      );
+      selectedCount = 0;
+    } catch (e) {
+      console.error("Move failed:", e);
+      alert(typeof e === "string" ? e : "Failed to move node(s)");
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  async function handleMoveToNewGraph(name: string) {
+    const targetNodes = graph.selectedNodes;
+    if (targetNodes.length === 0) return;
+    isLoading = true;
+    try {
+      await graph.moveNodesToNewGraph(
+        targetNodes.map((n) => n.id),
+        name,
+      );
+      selectedCount = 0;
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  async function handleCopyToGraph(targetGraphId: string) {
+    const targetNodes = graph.selectedNodes;
+    if (targetNodes.length === 0) return;
+    try {
+      isLoading = true;
+      await graph.copyNodes(
+        targetNodes.map((n) => n.id),
+        targetGraphId,
+      );
+    } catch (e) {
+      console.error("Copy failed:", e);
+      alert(typeof e === "string" ? e : "Failed to copy node(s)");
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  async function handleCopyToNewGraph(name: string) {
+    const targetNodes = graph.selectedNodes;
+    if (targetNodes.length === 0) return;
+    isLoading = true;
+    try {
+      await graph.copyNodesToNewGraph(
+        targetNodes.map((n) => n.id),
+        name,
+      );
+      selectedCount = 0;
     } finally {
       isLoading = false;
     }
@@ -61,13 +147,13 @@
     nodes: [],
     edges: [],
   });
-  let container = $state<HTMLDivElement | null>(null);
+  let graphCanvas: GraphCanvas | undefined = $state();
   let isSelectMode = $state(false);
-  let cy: Core | null = null;
 
   function closeInspector() {
     graph.clearSelection();
-    cy?.$(":selected").unselect();
+    graphCanvas?.unselectAll();
+    selectedCount = 0;
   }
 
   function toggleView() {
@@ -77,15 +163,6 @@
 
   function toggleSelectMode() {
     isSelectMode = !isSelectMode;
-    setSelectionMode(cy, isSelectMode);
-  }
-
-  function updateSelectionCount() {
-    if (!cy) return;
-    const selected = cy.$(":selected");
-    selectedCount = selected.length;
-    // Map all selected elements to the global graph state
-    graph.selectedNodes = selected.map((node) => node.data());
   }
 
   async function fetchGraphData() {
@@ -94,45 +171,11 @@
       await goto("/");
       return;
     }
+    const activeGraphId = graph.activeGraphId ?? projectId;
+    if (!activeGraphId) return;
     try {
       isLoading = true;
-      const data: string = await invoke("fetch_graph", {
-        userId: String(user.user_id),
-        projectId,
-      });
-      const graphData = JSON.parse(data);
-      graph.nodes=graphData.nodes;
-      graph.edges=graphData.edges;
-
-      const newElements = { nodes: [], edges: [] };
-
-      graphData.nodes.forEach((node: any) => {
-        newElements.nodes.push({
-          group: "nodes",
-          data: {
-            id: node.id,
-            label: node.properties.name || node.labels[0] || node.id,
-            primaryLabel: node.labels[0],
-            properties: node.properties || {},
-          },
-          classes: node.labels.join(" "),
-        });
-      });
-
-      graphData.edges.forEach((edge: any) => {
-        newElements.edges.push({
-          group: "edges",
-          data: {
-            id: edge.id,
-            source: edge.source,
-            target: edge.target,
-            label: edge.rel_type,
-            properties: edge.properties,
-          },
-          classes: edge.rel_type,
-        });
-      });
-      elements = newElements;
+      await graph.loadData(projectId, activeGraphId);
     } catch (error) {
       console.error("Error fetching graph:", error);
     } finally {
@@ -141,67 +184,53 @@
   }
 
   $effect(() => {
-    if (!container) return;
-
-    if (cy) {
-      cy.destroy();
-      cy = null;
-    }
-
-    if (!graph.elements.nodes.length) return;
-
-    tick().then(() => {
-      cy = createCy(container!, graph.elements);
-      
-      // Re-apply existing filters immediately upon recreation
-      applyFilters();
-
-      cy.on("select unselect", () => updateSelectionCount());
-      cy.on("tap", (evt) => {
-        if (evt.target === cy) {
-          graph.clearSelection();
-          updateSelectionCount();
-        }
-      });
-    });
+    elements = {
+      nodes: graph.elements.nodes,
+      edges: graph.elements.edges,
+    };
   });
 
-  // Effect B: Filtering (Reactive to activeFilters)
   $effect(() => {
-    // Dependency: this effect re-runs whenever activeFilters changes
-    const _ = activeFilters; 
-    applyFilters();
+    const graphs = graph.graphs.map((g) => ({ id: g.id, name: g.name }));
+    invoke("set_graph_menu", { graphs }).catch((e) => {
+      console.error("Failed to update native menu:", e);
+    });
   });
 
-  // Helper function to handle the actual styling
-  function applyFilters() {
-    if (!cy) return; // The crucial guard
-
-    cy.batch(() => {
-      if (activeFilters.length === 0) {
-        cy.elements().style("display", "element");
-      } else {
-        cy.elements().style("display", "none");
-        // Selector: matches nodes with ANY of the active labels as classes
-        const selector = activeFilters.map((l) => `node.${l}`).join(", ");
-        const matchingNodes = cy.$(selector);
-
-        matchingNodes.style("display", "element");
-        matchingNodes.connectedEdges().style("display", "element");
-      }
-    });
-  }
-
-  onMount(() => {
+  onMount(async () => {
     graph.nodes = [];
     graph.edges = [];
     graph.clearSelection();
-    graph.loadData(projectId);
-    fetchGraphData();
+    isLoading = true;
+    try {
+      unlistenMenu = await listen<string>("menu-action", (event) => {
+        if (event.payload === "view_explore") {
+          isExploreView = true;
+          viewMode = "graph";
+        } else if (event.payload === "view_standard") {
+          isExploreView = false;
+        } else if (event.payload.startsWith("open_graph:")) {
+          const gid = event.payload.slice("open_graph:".length);
+          if (gid) graph.openGraphTab(gid);
+        }
+      });
+    } catch (e) {
+      console.error("Failed to listen to native menu:", e);
+    }
+    try {
+      await graph.loadGraphs(projectId);
+      if (graph.activeGraphId) {
+        await graph.loadData(projectId, graph.activeGraphId);
+      }
+    } finally {
+      isLoading = false;
+    }
   });
 
   onDestroy(() => {
-    if (cy) cy.destroy();
+    unlistenMenu?.();
+    unlistenMenu = null;
+    invoke("clear_graph_menu").catch(() => {});
   });
 </script>
 
@@ -215,29 +244,40 @@
       selectedNode={graph.selectedNode}
       onToggleView={toggleView}
       onToggleSelect={toggleSelectMode}
+      onDuplicate={handleDuplicate}
+      onMoveToGraph={handleMoveToGraph}
+      onMoveToNewGraph={handleMoveToNewGraph}
+      onCopyToGraph={handleCopyToGraph}
+      onCopyToNewGraph={handleCopyToNewGraph}
       onDelete={handleDelete}
+      availableGraphs={graph.graphs}
+      activeGraphId={graph.activeGraphId}
       onReset={() => fetchGraphData()}
-      onFit={() => cy?.fit()}
-      onChangeLayout={(n) => cy?.layout({ name: n }).run()}
-      onAddNode={() => goto(`/home/projects/addNode?projectId=${encodeURIComponent(projectId)}`)}
+      onFit={() => graphCanvas?.fit()}
+      onAddNode={() =>
+        goto(
+          `/home/projects/addNode?projectId=${encodeURIComponent(projectId)}&graphId=${encodeURIComponent(graph.activeGraphId ?? projectId)}`,
+        )}
       onSearch={() => goto("search")}
-      zoomIn={() => cy?.zoom(cy.zoom() * 1.2)}
-      zoomOut={() => cy?.zoom(cy.zoom() * 0.8)}
       {availableLabels}
       bind:activeFilters
     />
   </div>
 
   <div class="relative grow w-full min-h-0 flex overflow-hidden">
-    <NodeDetails />
+    {#if !isExploreView}
+      <NodeDetails />
+    {/if}
 
-    <div class="relative min-w-0 flex-1 h-full overflow-hidden">
-      <div
-        bind:this={container}
-        class="w-full h-full bg-muted"
-        class:hidden={viewMode !== "graph"}
-        class:opacity-50={isLoading}
-      ></div>
+    <GraphTabs hideTabs={isExploreView}>
+      <GraphCanvas
+        bind:this={graphCanvas}
+        {activeFilters}
+        {isSelectMode}
+        isLoading={isLoading || graph.isLoading}
+        hidden={viewMode !== "graph"}
+        onSelectionChange={(count) => (selectedCount = count)}
+      />
 
       {#if viewMode === "table"}
         <div class="absolute inset-0 z-10 bg-background">
@@ -245,7 +285,7 @@
         </div>
       {/if}
 
-      {#if isLoading}
+      {#if isLoading || graph.isLoading}
         <div
           class="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/20"
         >
@@ -254,8 +294,74 @@
           ></div>
         </div>
       {/if}
+    </GraphTabs>
+
+    {#if !isExploreView}
+      <TransformsPanel />
+    {/if}
+  </div>
+
+  {#if !isExploreView}
+  <footer class="flex h-8 w-full shrink-0 items-center justify-between gap-3 border-t border-border bg-card px-4 text-xs">
+    <div class="flex min-w-0 items-center gap-2">
+      {#if graph.transformStatus.status === "running"}
+        <Loader2 size={13} class="shrink-0 animate-spin text-amber-400" />
+        <span class="shrink-0 font-semibold text-foreground">{graph.transformStatus.source}</span>
+        {#if graph.transformStatus.query}
+          <span class="shrink-0 font-mono text-[11px] text-muted-foreground">({graph.transformStatus.query})</span>
+        {/if}
+        {#if graph.transformStatus.stage}
+          <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-400">
+            {graph.transformStatus.stage === "TOOL_CALL"
+              ? "Tool Call"
+              : graph.transformStatus.stage === "PARSING"
+                ? "Parse Output"
+                : graph.transformStatus.stage === "SAVING_TO_DB"
+                  ? "Save to Neo4j"
+                  : graph.transformStatus.stage}
+          </span>
+        {/if}
+        <span class="truncate text-muted-foreground" title={graph.transformStatus.message}>
+          {graph.transformStatus.message}
+        </span>
+      {:else if graph.transformStatus.status === "completed"}
+        <CheckCircle2 size={13} class="shrink-0 text-emerald-400" />
+        <span class="shrink-0 font-semibold text-foreground">{graph.transformStatus.source}</span>
+        {#if graph.transformStatus.query}
+          <span class="shrink-0 font-mono text-[11px] text-muted-foreground">({graph.transformStatus.query})</span>
+        {/if}
+        <span class="truncate text-emerald-400/90" title={graph.transformStatus.message}>
+          {graph.transformStatus.message || "Completed"}
+        </span>
+      {:else if graph.transformStatus.status === "failed"}
+        <XCircle size={13} class="shrink-0 text-red-400" />
+        <span class="shrink-0 font-semibold text-foreground">{graph.transformStatus.source}</span>
+        {#if graph.transformStatus.query}
+          <span class="shrink-0 font-mono text-[11px] text-muted-foreground">({graph.transformStatus.query})</span>
+        {/if}
+        <span class="truncate text-red-400" title={graph.transformStatus.message}>
+          {graph.transformStatus.message || "Failed"}
+        </span>
+      {:else}
+        <span class="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/40"></span>
+        <span class="text-muted-foreground">Ready</span>
+      {/if}
     </div>
 
-    <TransformsPanel />
-  </div>
+    <div class="flex shrink-0 items-center gap-2">
+      {#if graph.isTransformRunning}
+        <span class="font-mono text-[10px] text-muted-foreground">1 action in progress</span>
+      {:else if graph.transformStatus.status !== "idle"}
+        <IconButton
+          size="xs"
+          variant="ghost"
+          label="Clear status"
+          onclick={() => graph.clearTransformStatus()}
+        >
+          {#snippet icon()}<X />{/snippet}
+        </IconButton>
+      {/if}
+    </div>
+  </footer>
+  {/if}
 </div>

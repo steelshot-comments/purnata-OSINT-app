@@ -1,3 +1,4 @@
+use crate::commands::auth::apply_bearer;
 use crate::AppState;
 // use serde::{Deserialize, Serialize};
 
@@ -13,9 +14,10 @@ pub async fn get_projects(
     state: tauri::State<'_, AppState>,
     user_id: i32,
 ) -> Result<serde_json::Value, String> {
-    let res = reqwest::Client::new()
+    let req = reqwest::Client::new()
         .get(format!("{}/projects/", state.mobile_auth_ip))
-        .json(&serde_json::json!({"userID": user_id}))
+        .json(&serde_json::json!({"userID": user_id}));
+    let res = apply_bearer(req, &state)
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -32,7 +34,7 @@ pub async fn add_project(
     description: Option<String>,
     visibility: String,
 ) -> Result<serde_json::Value, String> {
-    let res = reqwest::Client::new()
+    let req = reqwest::Client::new()
         .post(format!("{}/projects/add", state.mobile_auth_ip))
         .json(&serde_json::json!({
             "userID": user_id,
@@ -40,7 +42,8 @@ pub async fn add_project(
             "name": name,
             "description": description,
             "visibility": visibility,
-        }))
+        }));
+    let res = apply_bearer(req, &state)
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -56,11 +59,15 @@ pub async fn add_project(
 
 #[tauri::command]
 pub async fn delete_project(state: tauri::State<'_, AppState>, id: i32) -> Result<(), String> {
-    reqwest::Client::new()
+    let req = reqwest::Client::new()
         .post(format!("{}/projects/delete", state.mobile_auth_ip))
-        .json(&serde_json::json!({"projectID": id}))
+        .json(&serde_json::json!({"projectID": id}));
+    let res = apply_bearer(req, &state)
         .send()
         .await
         .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("Failed to delete project ({})", res.status()));
+    }
     Ok(())
 }

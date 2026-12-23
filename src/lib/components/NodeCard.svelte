@@ -23,20 +23,45 @@
     startInEdit?: boolean;
   }>();
 
-  const availableLabels = ["Email", "Person", "Project", "Server", "Domain"];
+  const CUSTOM_LABEL = "Custom";
+  const availableLabels = [
+    "Domain",
+    "IP Address",
+    "Email",
+    "Phone Number",
+    "Username",
+    "Person",
+    "Organization",
+    "Location",
+    "Site",
+    "File",
+    CUSTOM_LABEL,
+  ];
 
   const labelTemplates: Record<string, Record<string, string>> = {
+    Domain: { domain: "" },
+    "IP Address": { ip: "" },
     Email: { address: "", provider: "" },
+    "Phone Number": { number: "" },
+    Username: { username: "" },
     Person: { name: "", handle: "" },
-    Project: { title: "", status: "active" },
-    Server: { ip: "", os: "" },
-    Domain: { ip: "", registrar: "" },
+    Organization: { name: "", domain: "" },
+    Location: { city: "", region: "", country: "" },
+    Site: { url: "" },
+    File: { "File Name": "" },
   };
 
   let isExpanded = $state(startInEdit);
   let isEditing = $state(startInEdit);
-  let editLabel = $state(node.label);
+  let editLabel = $state(
+    availableLabels.includes(node.label) && node.label !== CUSTOM_LABEL ? node.label : CUSTOM_LABEL,
+  );
+  let customLabel = $state(
+    availableLabels.includes(node.label) && node.label !== CUSTOM_LABEL ? "" : node.label,
+  );
   let editableProps = $state<{ key: string; value: string }[]>([]);
+
+  const resolvedEditLabel = $derived(editLabel === CUSTOM_LABEL ? customLabel.trim() : editLabel);
 
   if (startInEdit) {
     editableProps = Object.entries(node.properties).map(([key, value]) => ({
@@ -46,7 +71,13 @@
   }
 
   function startEditing() {
-    editLabel = node.label;
+    if (availableLabels.includes(node.label) && node.label !== CUSTOM_LABEL) {
+      editLabel = node.label;
+      customLabel = "";
+    } else {
+      editLabel = CUSTOM_LABEL;
+      customLabel = node.label;
+    }
     editableProps = Object.entries(node.properties).map(([key, value]) => ({
       key,
       value: value as string,
@@ -57,6 +88,12 @@
 
   function handleLabelChange(newLabel: string) {
     editLabel = newLabel;
+    if (newLabel === CUSTOM_LABEL) {
+      if (editableProps.length === 0) {
+        editableProps = [{ key: "", value: "" }];
+      }
+      return;
+    }
     const template = labelTemplates[newLabel];
     if (template) {
       editableProps = Object.entries(template).map(([key, value]) => ({
@@ -69,13 +106,14 @@
   function saveEdit() {
     const updatedProperties = editableProps.reduce(
       (acc, prop) => {
-        if (prop.key) acc[prop.key] = prop.value;
+        const k = prop.key.trim();
+        if (k) acc[k] = prop.value;
         return acc;
       },
       {} as Record<string, string>,
     );
 
-    onUpdate({ label: editLabel, properties: updatedProperties });
+    onUpdate({ label: resolvedEditLabel, properties: updatedProperties });
     isEditing = false;
   }
 
@@ -98,7 +136,7 @@
           <Tag size={18} />
         </div>
         <div>
-          <h3 class="font-medium text-foreground">{isEditing ? editLabel : node.label}</h3>
+          <h3 class="font-medium text-foreground">{isEditing ? (resolvedEditLabel || "Custom") : node.label}</h3>
           <p class="text-xs text-subtle">
             {isEditing ? editableProps.length : Object.keys(node.properties).length} properties
           </p>
@@ -164,6 +202,13 @@
                 </SelectContent>
               </Select>
             </div>
+
+            {#if editLabel === CUSTOM_LABEL}
+              <div class="space-y-1.5">
+                <Label for="custom-node-type">Custom Label</Label>
+                <Input id="custom-node-type" bind:value={customLabel} placeholder="e.g. CryptoWallet, Alias, Note" />
+              </div>
+            {/if}
 
             <div class="space-y-2">
               <Label>Properties</Label>

@@ -3,7 +3,6 @@
     import { onMount } from "svelte";
     import { invoke } from "@tauri-apps/api/core";
     import { goto } from "$app/navigation";
-    import Auth from "$lib/components/Auth.svelte";
     import { getCurrentUser, setCurrentUser } from "$lib/auth";
     import {
         Button,
@@ -19,7 +18,6 @@
         }
     });
 
-    let step = $state("auth");
     let isLogin = $state(true);
     let loading = $state(false);
     let errorMsg = $state("");
@@ -28,10 +26,6 @@
     let email = $state("");
     let display_name = $state("");
     let password = $state("");
-
-    // Auth Data (kept for future Supabase MFA flow)
-    let mfaTicket = $state("");
-    let sessionToken = $state("");
 
     async function handleSubmit(e: SubmitEvent) {
         e.preventDefault();
@@ -83,7 +77,6 @@
 
 <div class="flex min-h-screen w-full flex-col items-center justify-center bg-background p-6">
     <div class="z-10 flex w-full max-w-sm flex-col gap-5" in:fade>
-        {#if step === "auth"}
             <div class="text-center">
                 <h1 class="text-2xl font-bold text-foreground">Purnata OSINT</h1>
                 <p class="mt-1 text-sm text-muted-foreground">
@@ -162,14 +155,5 @@
                     {isLogin ? "Don't have an account? Sign up" : "Already have an account? Sign in"}
                 </Button>
             </div>
-        {:else}
-            <Auth
-                mode={step === "setup" ? "setup" : "challenge"}
-                {mfaTicket}
-                {sessionToken}
-                onComplete={() => goto("/home/projects")}
-                onCancel={() => (step = "auth")}
-            />
-        {/if}
     </div>
 </div>

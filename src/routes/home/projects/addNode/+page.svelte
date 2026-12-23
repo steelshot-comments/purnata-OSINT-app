@@ -40,6 +40,10 @@
     const projectId =
       new URLSearchParams(window.location.search).get("projectId") ||
       graph.currentProjectId;
+    const graphId =
+      new URLSearchParams(window.location.search).get("graphId") ||
+      graph.activeGraphId ||
+      projectId;
 
     if (!projectId) {
       alert("Missing project ID. Please open a project first.");
@@ -59,6 +63,7 @@
           ...payload,
           userId: String(user.user_id),
           projectId,
+          graphId,
         });
       }
       history.back();

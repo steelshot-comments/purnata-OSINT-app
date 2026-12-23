@@ -8,4 +8,5 @@ export * from "./Label";
 export * from "./Select";
 export * from "./Separator";
 export * from "./Sheet";
+export * from "./Tabs";
 export * from "./Toolbar";

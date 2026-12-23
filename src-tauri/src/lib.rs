@@ -1,35 +1,24 @@
 use dotenvy::dotenv;
-use serde::{Serialize};
+use serde::Serialize;
 use std::env;
-use tauri::{Listener, Builder};
+use std::sync::Mutex;
+use tauri::{Emitter, Listener, Builder};
 use tauri_plugin_deep_link::DeepLinkExt;
 // use uuid;
 mod commands;
+mod menu;
 use commands::{auth, neo4j, projects, osint};
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use tauri_plugin_global_shortcut;
 
-
-struct SupabaseConfig {
-    url: String,
-    anon_key: String,
-}
-
 // This is the state we will manage
 struct AppState {
-    supabase: SupabaseConfig,
     mobile_auth_ip: String,
     mobile_neo4j_api: String,
     osint_api_url: String,
+    auth_token: Mutex<Option<String>>,
 }
-
-// #[derive(Serialize)]
-// struct RequestBody {
-//     user_id: Uuid,
-//     project_id: Uuid,
-//     graph_id: Uuid,
-// }
 
 fn init_env() {
     dotenv().ok();
@@ -41,8 +30,6 @@ pub fn run() {
     let mobile_auth_ip = env::var("AUTH_API_URL").unwrap();
     let mobile_neo4j_api = env::var("NEO4J_API_URL").unwrap();
     let osint_api_url = env::var("OSINT_API_URL").unwrap();
-    let supabase_url = env::var("PUBLIC_SUPABASE_URL").unwrap();
-    let supabase_key = env::var("SUPABASE_SERVICE_ROLE_KEY").unwrap();
 
     let mut builder = Builder::default();
 
@@ -57,13 +44,10 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_stronghold::Builder::new(|pass| todo!()).build())
         .manage(AppState {
-            supabase: SupabaseConfig {
-                url: supabase_url.to_string(),
-                anon_key: supabase_key.to_string(),
-            },
             mobile_auth_ip,
             mobile_neo4j_api,
-            osint_api_url
+            osint_api_url,
+            auth_token: Mutex::new(None),
         })
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
@@ -88,6 +72,12 @@ pub fn run() {
                 });
             }
 
+            // Forward native menu clicks to the frontend
+            #[cfg(desktop)]
+            app.on_menu_event(|app_handle, event| {
+                let _ = app_handle.emit("menu-action", event.id().as_ref());
+            });
+
             Ok(())
         })
         .plugin(tauri_plugin_opener::init())
@@ -95,21 +85,23 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             auth::local_login,
             auth::local_signup,
-            auth::signup,
-            auth::login,
+            auth::set_auth_token,
             auth::logout,
-            auth::verify_totp,
-            auth::verify_factor,
-            auth::enroll_mfa,
             projects::get_projects,
             projects::add_project,
             projects::delete_project,
             neo4j::fetch_graph,
             neo4j::add_node_to_graph,
             neo4j::delete_node_from_graph,
+            neo4j::update_node,
             neo4j::clone_node,
+            neo4j::move_nodes,
+            neo4j::list_graphs,
+            neo4j::create_graph,
             osint::run_transform,
-            osint::get_action_map
+            osint::get_action_map,
+            menu::set_graph_menu,
+            menu::clear_graph_menu
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

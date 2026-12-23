@@ -4,6 +4,13 @@
     Button,
     IconButton,
     Separator,
+    Input,
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+    DialogFooter,
   } from "$lib/components/primitives";
   import {
     Focus,
@@ -15,17 +22,14 @@
     CirclePlus,
     Trash2,
     CopyPlus,
-    Pencil,
-    ZoomIn,
-    ZoomOut,
-    Funnel,
-    Shuffle,
-    LayoutGrid,
+    FolderInput,
+    FolderPlus,
     Network,
-    Orbit,
-    CirclePile,
+    Plus,
+    Funnel,
     Check,
   } from "lucide-svelte";
+  import type { GraphMeta } from "$lib/graph/graph.svelte";
 
   let {
     onToggleView,
@@ -37,10 +41,14 @@
     isSelectMode,
     selectedNode,
     selectedCount = 0,
+    onDuplicate,
+    onMoveToGraph,
+    onMoveToNewGraph,
+    onCopyToGraph,
+    onCopyToNewGraph,
     onDelete,
-    onChangeLayout,
-    zoomIn,
-    zoomOut,
+    availableGraphs = [],
+    activeGraphId = null,
     availableLabels = [],
     activeFilters = $bindable([]),
   } = $props<{
@@ -53,16 +61,58 @@
     isSelectMode: boolean;
     selectedNode: any;
     selectedCount: number;
+    onDuplicate: () => void;
+    onMoveToGraph: (targetGraphId: string) => void;
+    onMoveToNewGraph: (name: string) => Promise<void> | void;
+    onCopyToGraph: (targetGraphId: string) => void;
+    onCopyToNewGraph: (name: string) => Promise<void> | void;
     onDelete: () => void;
-    onChangeLayout: (name: string) => void;
-    zoomIn: () => void;
-    zoomOut: () => void;
+    availableGraphs: GraphMeta[];
+    activeGraphId: string | null;
     availableLabels: string[];
     activeFilters: string[];
   }>();
 
   let filterOpen = $state(false);
+  let moveOpen = $state(false);
+  let copyOpen = $state(false);
+  let newGraphModalOpen = $state(false);
+  let modalMode = $state<"move" | "copy">("move");
+  let newGraphName = $state("");
+  let moveError = $state("");
+  let isMoving = $state(false);
   const hasSelection = $derived(selectedCount > 0 || !!selectedNode);
+  const targetGraphs = $derived(availableGraphs.filter((g: GraphMeta) => g.id !== activeGraphId));
+
+  function openNewGraphModal(mode: "move" | "copy") {
+    moveOpen = false;
+    copyOpen = false;
+    modalMode = mode;
+    newGraphName = "";
+    moveError = "";
+    newGraphModalOpen = true;
+  }
+
+  async function submitNewGraphMove(e?: Event) {
+    e?.preventDefault();
+    const name = newGraphName.trim();
+    if (!name || isMoving) return;
+    isMoving = true;
+    moveError = "";
+    try {
+      if (modalMode === "copy") {
+        await onCopyToNewGraph(name);
+      } else {
+        await onMoveToNewGraph(name);
+      }
+      newGraphModalOpen = false;
+      newGraphName = "";
+    } catch (err) {
+      moveError = typeof err === "string" ? err : err instanceof Error ? err.message : `Failed to ${modalMode} nodes`;
+    } finally {
+      isMoving = false;
+    }
+  }
 
   function toggleFilter(label: string) {
     if (activeFilters.includes(label)) {
@@ -96,12 +146,6 @@
 
   <Separator orientation="vertical" />
 
-  <IconButton label="Zoom in" onclick={zoomIn}>
-    {#snippet icon()}<ZoomIn />{/snippet}
-  </IconButton>
-  <IconButton label="Zoom out" onclick={zoomOut}>
-    {#snippet icon()}<ZoomOut />{/snippet}
-  </IconButton>
   <IconButton label="Fit graph" onclick={onFit}>
     {#snippet icon()}<Focus />{/snippet}
   </IconButton>
@@ -114,34 +158,157 @@
 
   <Separator orientation="vertical" />
 
-  <IconButton label="Grid layout" onclick={() => onChangeLayout("grid")}>
-    {#snippet icon()}<LayoutGrid />{/snippet}
-  </IconButton>
-  <IconButton label="Force directed layout" onclick={() => onChangeLayout("cose")}>
-    {#snippet icon()}<Network />{/snippet}
-  </IconButton>
-  <IconButton label="Circle layout" onclick={() => onChangeLayout("circle")}>
-    {#snippet icon()}<Orbit />{/snippet}
-  </IconButton>
-  <IconButton label="Concentric layout" onclick={() => onChangeLayout("concentric")}>
-    {#snippet icon()}<CirclePile />{/snippet}
-  </IconButton>
-  <IconButton label="Random layout" onclick={() => onChangeLayout("random")}>
-    {#snippet icon()}<Shuffle />{/snippet}
-  </IconButton>
-
-  <Separator orientation="vertical" />
-
   <Button variant="accent" size="sm" rounded="lg" onclick={onAddNode}>
     {#snippet leftIcon()}<CirclePlus />{/snippet}
     Add Node
   </Button>
-  <IconButton label="Edit node" disabled={!hasSelection}>
-    {#snippet icon()}<Pencil />{/snippet}
-  </IconButton>
-  <IconButton label="Duplicate node" disabled={!hasSelection}>
+  <IconButton label="Duplicate node" disabled={!hasSelection} onclick={onDuplicate}>
     {#snippet icon()}<CopyPlus />{/snippet}
   </IconButton>
+
+  <div class="relative">
+    <IconButton
+      label="Move selected nodes to another graph"
+      disabled={!hasSelection}
+      onclick={() => (moveOpen = !moveOpen)}
+    >
+      {#snippet icon()}<FolderInput />{/snippet}
+    </IconButton>
+
+    {#if moveOpen}
+      <button
+        type="button"
+        aria-label="Close move menu"
+        class="fixed inset-0 z-40 cursor-default bg-transparent"
+        onclick={() => (moveOpen = false)}
+      ></button>
+      <div class="absolute left-0 top-full z-50 mt-2 min-w-48 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-2xl">
+        <p class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Move to graph
+        </p>
+        {#each targetGraphs as g (g.id)}
+          <button
+            type="button"
+            onclick={() => {
+              moveOpen = false;
+              onMoveToGraph(g.id);
+            }}
+            class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+          >
+            <Network size={12} class="shrink-0 text-muted-foreground" />
+            <span class="truncate">{g.name}</span>
+          </button>
+        {/each}
+        {#if targetGraphs.length > 0}
+          <div class="my-1.5">
+            <Separator />
+          </div>
+        {/if}
+        <button
+          type="button"
+          onclick={() => openNewGraphModal("move")}
+          class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent-foreground transition-colors hover:bg-accent"
+        >
+          <Plus size={12} class="shrink-0" />
+          <span>New graph...</span>
+        </button>
+      </div>
+    {/if}
+  </div>
+
+  <div class="relative">
+    <IconButton
+      label="Copy selected nodes to another graph"
+      disabled={!hasSelection}
+      onclick={() => (copyOpen = !copyOpen)}
+    >
+      {#snippet icon()}<FolderPlus />{/snippet}
+    </IconButton>
+
+    {#if copyOpen}
+      <button
+        type="button"
+        aria-label="Close copy menu"
+        class="fixed inset-0 z-40 cursor-default bg-transparent"
+        onclick={() => (copyOpen = false)}
+      ></button>
+      <div class="absolute left-0 top-full z-50 mt-2 min-w-48 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-2xl">
+        <p class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Copy to graph
+        </p>
+        {#each targetGraphs as g (g.id)}
+          <button
+            type="button"
+            onclick={() => {
+              copyOpen = false;
+              onCopyToGraph(g.id);
+            }}
+            class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+          >
+            <Network size={12} class="shrink-0 text-muted-foreground" />
+            <span class="truncate">{g.name}</span>
+          </button>
+        {/each}
+        {#if targetGraphs.length > 0}
+          <div class="my-1.5">
+            <Separator />
+          </div>
+        {/if}
+        <button
+          type="button"
+          onclick={() => openNewGraphModal("copy")}
+          class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-accent-foreground transition-colors hover:bg-accent"
+        >
+          <Plus size={12} class="shrink-0" />
+          <span>New graph...</span>
+        </button>
+      </div>
+    {/if}
+  </div>
+
+  <Dialog bind:open={newGraphModalOpen}>
+    <DialogContent class="max-w-sm">
+      <DialogHeader>
+        <DialogTitle>
+          {modalMode === "copy" ? "Copy to New Graph" : "Move to New Graph"}
+        </DialogTitle>
+        <DialogDescription>
+          Create a new tab in this project and {modalMode === "copy" ? "copy" : "move"} the selected node(s) into it.
+        </DialogDescription>
+      </DialogHeader>
+      <form onsubmit={submitNewGraphMove} class="space-y-3">
+        <Input
+          type="text"
+          bind:value={newGraphName}
+          placeholder="Graph name..."
+        />
+        {#if moveError}
+          <p class="text-xs text-red-400">{moveError}</p>
+        {/if}
+        <DialogFooter>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={isMoving}
+            onclick={() => (newGraphModalOpen = false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="accent"
+            size="sm"
+            type="submit"
+            loading={isMoving}
+            loadingText={modalMode === "copy" ? "Copying..." : "Moving..."}
+            disabled={!newGraphName.trim()}
+          >
+            {modalMode === "copy" ? "Create & Copy" : "Create & Move"}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+
   <IconButton
     variant={hasSelection ? "destructive" : "ghost"}
     label="Delete selected nodes"
