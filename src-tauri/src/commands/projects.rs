@@ -9,10 +9,13 @@ use crate::AppState;
 // }
 
 #[tauri::command]
-pub async fn get_projects(state: tauri::State<'_, AppState>) -> Result<serde_json::Value, String> {
+pub async fn get_projects(
+    state: tauri::State<'_, AppState>,
+    user_id: i32,
+) -> Result<serde_json::Value, String> {
     let res = reqwest::Client::new()
         .get(format!("{}/projects/", state.mobile_auth_ip))
-        .json(&serde_json::json!({"userID": 4}))
+        .json(&serde_json::json!({"userID": user_id}))
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -21,9 +24,40 @@ pub async fn get_projects(state: tauri::State<'_, AppState>) -> Result<serde_jso
 }
 
 #[tauri::command]
+pub async fn add_project(
+    state: tauri::State<'_, AppState>,
+    user_id: i32,
+    username: String,
+    name: String,
+    description: Option<String>,
+    visibility: String,
+) -> Result<serde_json::Value, String> {
+    let res = reqwest::Client::new()
+        .post(format!("{}/projects/add", state.mobile_auth_ip))
+        .json(&serde_json::json!({
+            "userID": user_id,
+            "username": username,
+            "name": name,
+            "description": description,
+            "visibility": visibility,
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !res.status().is_success() {
+        let status = res.status();
+        let body = res.text().await.unwrap_or_default();
+        return Err(format!("Failed to create project ({}): {}", status, body));
+    }
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn delete_project(state: tauri::State<'_, AppState>, id: i32) -> Result<(), String> {
     reqwest::Client::new()
-        .delete(format!("{}/projects/delete", state.mobile_auth_ip))
+        .post(format!("{}/projects/delete", state.mobile_auth_ip))
         .json(&serde_json::json!({"projectID": id}))
         .send()
         .await

@@ -1,198 +1,178 @@
 <script lang="ts">
-    import {Plus} from "lucide-svelte";
-    import { onMount } from "svelte";
-    import { invoke } from "@tauri-apps/api/core";
-    import { goto } from "$app/navigation";
-    
-    interface Project {
-        id: number;
-        name: string;
-        description: string;
-        created_at: string;
-        visibility: "public" | "private";
+  import { Plus, Pencil, Trash2, LogOut } from "lucide-svelte";
+  import { onMount } from "svelte";
+  import { invoke } from "@tauri-apps/api/core";
+  import { goto } from "$app/navigation";
+  import { getCurrentUser, clearCurrentUser } from "$lib/auth";
+  import {
+    Button,
+    IconButton,
+    Card,
+    CardHeader,
+    CardTitle,
+    CardDescription,
+    CardFooter,
+    Toolbar,
+  } from "$lib/components/primitives";
+  import CreateProjectDialog from "$lib/components/projects/CreateProjectDialog.svelte";
+
+  interface Project {
+    id: number;
+    name: string;
+    description: string;
+    created_at: string;
+    visibility: "public" | "private";
+  }
+
+  interface ApiResponse {
+    projects: Project[];
+    success?: boolean;
+    message?: string;
+  }
+
+  let projects = $state<Project[]>([]);
+  let isLoading = $state(true);
+  let errorMessage = $state<string | null>(null);
+  let currentUsername = $state<string>("");
+
+  let showCreateModal = $state(false);
+
+  function signOut() {
+    clearCurrentUser();
+    goto("/");
+  }
+
+  async function fetchProjects() {
+    const user = getCurrentUser();
+    if (!user) {
+      await goto("/");
+      return;
     }
+    currentUsername = user.username;
 
-    interface ApiResponse {
-        projects: Project[];
-        success: boolean;
-        message?: string;
+    isLoading = true;
+    errorMessage = null;
+
+    try {
+      const res = await invoke<ApiResponse>("get_projects", {
+        userId: user.user_id,
+      });
+
+      projects = res.projects.map((p) => ({
+        ...p,
+        created_at: p.created_at
+          ? new Date(p.created_at).toISOString().replace("T", " ").split(".")[0]
+          : "N/A",
+      }));
+    } catch (e) {
+      errorMessage = "Failed to load projects. Please try again.";
+      console.error(e);
+    } finally {
+      isLoading = false;
     }
+  }
 
-    // State with explicit types
-    let projects: Project[] = [];
-    let isLoading: boolean = true;
-    let errorMessage: string | null = null;
+  async function deleteProject(id: number) {
+    if (!confirm("Are you sure you want to delete this project?")) return;
 
-    // Fetch Projects
-    async function fetchProjects(): Promise<void> {
-        isLoading = true;
-        errorMessage = null;
-
-        try {
-            // We tell invoke that it returns an ApiResponse
-            const data = await invoke<ApiResponse>("get_projects");
-
-            projects = data.projects.map((p) => ({
-                ...p,
-                // Format date string just like your Flutter code's split('.').first
-                created_at: p.created_at
-                    ? new Date(p.created_at)
-                          .toISOString()
-                          .replace("T", " ")
-                          .split(".")[0]
-                    : "N/A",
-            }));
-        } catch (e) {
-            errorMessage = "Failed to load projects. Please try again.";
-            console.error(e);
-        } finally {
-            isLoading = false;
-        }
+    try {
+      await invoke("delete_project", { id });
+      await fetchProjects();
+    } catch (e) {
+      alert("Could not delete project");
     }
+  }
 
-    // Delete Project
-    async function deleteProject(id: number): Promise<void> {
-        if (!confirm("Are you sure you want to delete this project?")) return;
-
-        try {
-            // Pass the argument as an object matching the Rust function signature
-            await invoke("delete_project", { projectID: id });
-            await fetchProjects();
-        } catch (e) {
-            alert("Could not delete project");
-        }
-    }
-
-    onMount(() => {
-        fetchProjects();
-    });
+  onMount(() => {
+    fetchProjects();
+  });
 </script>
 
-<div class="p-6">
-    <header class="mb-4">
-        <h1>My Projects</h1>
-    </header>
+<div class="flex min-h-screen flex-col bg-background text-foreground">
+  <Toolbar justify="between">
+    <h1 class="text-xl font-semibold text-foreground">My Projects</h1>
+    <div class="flex items-center gap-3">
+      {#if currentUsername}
+        <span class="text-sm text-muted-foreground">{currentUsername}</span>
+      {/if}
+      <Button variant="ghost" size="sm" onclick={signOut}>
+        {#snippet leftIcon()}<LogOut />{/snippet}
+        Sign out
+      </Button>
+    </div>
+  </Toolbar>
 
+  <main class="flex-1 p-6">
     {#if isLoading}
-        <div class="status-container">
-            <div class="loader"></div>
-        </div>
+      <div class="flex justify-center pt-20">
+        <div class="h-10 w-10 animate-spin rounded-full border-4 border-primary/20 border-t-ring"></div>
+      </div>
     {:else if errorMessage}
-        <div class="status-container">
-            <p class="error">{errorMessage}</p>
-        </div>
+      <div class="flex justify-center pt-20">
+        <p class="text-destructive">{errorMessage}</p>
+      </div>
     {:else if projects.length === 0}
-        <div class="status-container">
-            <p class="empty">No projects yet. Tap + to create one.</p>
-        </div>
+      <div class="flex justify-center pt-20">
+        <p class="text-muted-foreground">No projects yet. Tap + to create one.</p>
+      </div>
     {:else}
-        <div class="project-grid">
-            {#each projects as project (project.id)}
-                <a
-                    
-                    class="project-card"
-                    aria-busy="false"
-                    href='/home/projects/${project.id}'
-                >
-                    <div class="card-body">
-                        <h3 class="text-white">{project.name}</h3>
-                        <p class="desc">
-                            {project.description || "No description"}
-                        </p>
-                        <p class="timestamp">Created: {project.created_at}</p>
+      <div class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-6">
+        {#each projects as project (project.id)}
+          <Card href={`/home/projects/${project.id}`} interactive>
+            <CardHeader>
+              <CardTitle>{project.name}</CardTitle>
+              <CardDescription>
+                {project.description || "No description"}
+              </CardDescription>
+              <p class="pt-2 text-xs text-subtle">
+                Created: {project.created_at}
+              </p>
+            </CardHeader>
 
-                        <div class="actions">
-                            <button
-                                class="sq-btn edit"
-                                onclick={() => {}}
-                            >
-                                <span>✏️</span> Edit
-                            </button>
-                            <button
-                                class="sq-btn delete"
-                                onclick={() =>
-                                    deleteProject(project.id)}
-                            >
-                                <span>🗑️</span> Delete
-                            </button>
-                        </div>
-                    </div>
-                </a>
-            {/each}
-        </div>
+            <CardFooter>
+              <Button
+                variant="warning"
+                size="sm"
+                rounded="lg"
+                onclick={(e: MouseEvent) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+              >
+                {#snippet leftIcon()}<Pencil />{/snippet}
+                Edit
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                rounded="lg"
+                onclick={(e: MouseEvent) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  deleteProject(project.id);
+                }}
+              >
+                {#snippet leftIcon()}<Trash2 />{/snippet}
+                Delete
+              </Button>
+            </CardFooter>
+          </Card>
+        {/each}
+      </div>
     {/if}
+  </main>
 
-    <button class="floating floating-button" onclick={() => alert("Open Create Modal")}>
-        <Plus size={24} />
-    </button>
+  <div class="fixed bottom-6 right-6 z-20">
+    <IconButton
+      variant="default"
+      size="xl"
+      rounded="full"
+      label="Create project"
+      onclick={() => (showCreateModal = true)}
+    >
+      {#snippet icon()}<Plus />{/snippet}
+    </IconButton>
+  </div>
 </div>
 
-<style>
-
-    .project-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-        gap: 1.5rem;
-    }
-
-    .project-card {
-        background-color: #1a2a26; /* Dark teal from your image */
-        border-radius: 1.25rem;
-        padding: 1.5rem;
-        transition: all 0.2s ease;
-        border: 1px solid rgba(255, 255, 255, 0.05);
-        cursor: pointer;
-    }
-
-    .project-card:hover {
-        background-color: #223a35;
-        transform: translateY(-2px);
-    }
-
-    h3 {
-        margin: 0 0 0.5rem 0;
-        font-weight: 600;
-    }
-    .desc {
-        font-size: 0.95rem;
-        color: #acb6bf;
-        margin-bottom: 1rem;
-    }
-    .timestamp {
-        font-size: 0.8rem;
-        color: #6e7681;
-        margin-bottom: 1.5rem;
-    }
-
-    .actions {
-        display: flex;
-        gap: 0.75rem;
-    }
-
-    /* Squircle Button Style */
-    .sq-btn {
-        border: none;
-        border-radius: 0.75rem;
-        padding: 0.5rem 1rem;
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        font-weight: 500;
-        cursor: pointer;
-    }
-
-    .edit {
-        background-color: #fef08a;
-        color: #1c1917;
-    }
-    .delete {
-        background-color: #fca5a5;
-        color: #1c1917;
-    }
-
-    .status-container {
-        display: flex;
-        justify-content: center;
-        padding-top: 5rem;
-    }
-</style>
+<CreateProjectDialog bind:open={showCreateModal} onCreated={fetchProjects} />

@@ -93,6 +93,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            auth::local_login,
+            auth::local_signup,
             auth::signup,
             auth::login,
             auth::logout,
@@ -100,6 +102,7 @@ pub fn run() {
             auth::verify_factor,
             auth::enroll_mfa,
             projects::get_projects,
+            projects::add_project,
             projects::delete_project,
             neo4j::fetch_graph,
             neo4j::add_node_to_graph,

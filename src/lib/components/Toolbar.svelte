@@ -1,6 +1,10 @@
 <script lang="ts">
-  import { Toolbar } from "@svar-ui/svelte-toolbar";
-  import { WillowDark } from "@svar-ui/svelte-core";
+  import {
+    Toolbar as UiToolbar,
+    Button,
+    IconButton,
+    Separator,
+  } from "$lib/components/primitives";
   import {
     Focus,
     Search,
@@ -11,12 +15,16 @@
     CirclePlus,
     Trash2,
     CopyPlus,
+    Pencil,
+    ZoomIn,
+    ZoomOut,
+    Funnel,
+    Shuffle,
     LayoutGrid,
     Network,
     Orbit,
-    Pencil,
     CirclePile,
-    Shuffle
+    Check,
   } from "lucide-svelte";
 
   let {
@@ -28,8 +36,13 @@
     onToggleSelect,
     isSelectMode,
     selectedNode,
+    selectedCount = 0,
     onDelete,
     onChangeLayout,
+    zoomIn,
+    zoomOut,
+    availableLabels = [],
+    activeFilters = $bindable([]),
   } = $props<{
     onToggleView: () => void;
     onReset: () => void;
@@ -39,190 +52,152 @@
     onToggleSelect: () => void;
     isSelectMode: boolean;
     selectedNode: any;
+    selectedCount: number;
     onDelete: () => void;
     onChangeLayout: (name: string) => void;
+    zoomIn: () => void;
+    zoomOut: () => void;
+    availableLabels: string[];
+    activeFilters: string[];
   }>();
 
-  const items: any[] = $derived([
-    {
-      id: "back",
-      comp: ChevronLeft,
-      handler: () => history.back(),
-      css: "icon-btn",
-    },
-    {
-      id: "search",
-      comp: Search,
-      handler: onSearch,
-      css: "icon-btn",
-    },
-    { comp: "separator" },
-    {
-      id: "toggleView",
-      comp: TableIcon,
-      handler: onToggleView,
-      css: "icon-btn",
-    },
-    {
-      id: "selectMode",
-      comp: SquareDashedMousePointer,
-      handler: onToggleSelect,
-      // Dynamically apply a 'selected' class when mode is active
-      css: `icon-btn ${isSelectMode ? "select-mode-active" : ""}`,
-    },
-    {
-      id: "fit",
-      comp: Focus,
-      handler: onFit,
-      css: "icon-btn",
-    },
-    {
-      id: "reset",
-      comp: RotateCcw,
-      handler: onReset,
-      css: "icon-btn",
-    },
-    { comp: "separator" },
-    {
-      id: "layout-grid",
-      comp: LayoutGrid,
-      handler: () => onChangeLayout("grid"),
-      css: "icon-btn",
-      tooltip: "Grid Layout"
-    },
-    {
-      id: "layout-cose",
-      comp: Network,
-      handler: () => onChangeLayout("cose"),
-      css: "icon-btn",
-      tooltip: "Force Directed"
-    },
-    {
-      id: "layout-circle",
-      comp: Orbit,
-      handler: () => onChangeLayout("circle"),
-      css: "icon-btn",
-      tooltip: "Circle Layout"
-    },
-    {
-      id: "layout-concentric",
-      comp: CirclePile,
-      handler: () => onChangeLayout("concentric"),
-      css: "icon-btn",
-      tooltip: "Concentric Layout"
-    },
-    {
-      id: "layout-random",
-      comp: Shuffle,
-      handler: () => onChangeLayout("random"),
-      css: "icon-btn",
-      tooltip: "Random Layout"
-    },
-    { comp: "separator" },
-    {
-      id: "addNode",
-      comp: CirclePlus,
-      text: "Add Node",
-      css: "add-node-btn",
-      handler: onAddNode,
-    },
-    {
-      id: "circlePlus",
-      comp: CirclePlus,
-      css: "icon-btn",
-    },
-    {
-      id: "edit",
-      comp: Pencil,
-      css: "icon-btn",
-    },
-    {
-      id: "duplicate",
-      comp: CopyPlus,
-      css: "icon-btn",
-    },
-    {
-      id: "delete",
-      comp: Trash2,
-      handler: onDelete,
-      css: `icon-btn delete-btn ${!selectedNode ? 'opacity-30 pointer-events-none cursor-not-allowed' : ''}`,
-    },
-  ]);
+  let filterOpen = $state(false);
+  const hasSelection = $derived(selectedCount > 0 || !!selectedNode);
+
+  function toggleFilter(label: string) {
+    if (activeFilters.includes(label)) {
+      activeFilters = activeFilters.filter((l: string) => l !== label);
+    } else {
+      activeFilters = [...activeFilters, label];
+    }
+  }
 </script>
 
-<WillowDark>
-    <Toolbar {items} />
-</WillowDark>
+<UiToolbar>
+  <IconButton label="Back" onclick={() => history.back()}>
+    {#snippet icon()}<ChevronLeft />{/snippet}
+  </IconButton>
+  <IconButton label="Search" onclick={onSearch}>
+    {#snippet icon()}<Search />{/snippet}
+  </IconButton>
 
-<style lang="postcss">
+  <Separator orientation="vertical" />
 
-  :global(.svar-toolbar .svar-toolbar-items) {
-    width: 100% !important;
-  }
+  <IconButton label="Toggle table view" onclick={onToggleView}>
+    {#snippet icon()}<TableIcon />{/snippet}
+  </IconButton>
+  <IconButton
+    variant={isSelectMode ? "warning" : "ghost"}
+    label="Box select mode"
+    onclick={onToggleSelect}
+  >
+    {#snippet icon()}<SquareDashedMousePointer />{/snippet}
+  </IconButton>
 
-  /* Style for items where Lucide is the component */
-  :global(.icon-btn) {
-    width: 38px;
-    height: 38px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    color: #94a3b8;
-    border-radius: 8px;
-    transition: all 0.2s ease;
-  }
+  <Separator orientation="vertical" />
 
-  :global(.icon-btn:hover) {
-    color: #f1f5f9;
-    background: rgba(255, 255, 255, 0.08);
-  }
+  <IconButton label="Zoom in" onclick={zoomIn}>
+    {#snippet icon()}<ZoomIn />{/snippet}
+  </IconButton>
+  <IconButton label="Zoom out" onclick={zoomOut}>
+    {#snippet icon()}<ZoomOut />{/snippet}
+  </IconButton>
+  <IconButton label="Fit graph" onclick={onFit}>
+    {#snippet icon()}<Focus />{/snippet}
+  </IconButton>
 
-  :global(.select-mode-active) {
-    color: #fbbf24 !important; /* Amber/Yellow icon */
-    background: rgba(251, 191, 36, 0.15) !important;
-    border: 1px solid rgba(251, 191, 36, 0.3);
-  }
+  <Separator orientation="vertical" />
 
-  /* Customizing the SVAR built-in button */
-  :global(.add-node-btn) {
-    background-color: rgba(20, 184, 166, 0.2) !important;
-    color: #2dd4bf !important;
-    font-weight: 600 !important;
-    border-radius: 8px !important;
-    border: 1px solid rgba(20, 184, 166, 0.3) !important;
-    margin-left: 8px !important;
-  }
+  <IconButton label="Refresh graph" onclick={onReset}>
+    {#snippet icon()}<RotateCcw />{/snippet}
+  </IconButton>
 
-  .delete-btn {
-    /* Layout & Sizing */
-    display: flex;
-    width: 100%;
-    padding-top: 0.5rem; /* py-2 */
-    padding-bottom: 0.5rem;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem; /* gap-2 */
+  <Separator orientation="vertical" />
 
-    /* Colors & Borders */
-    background-color: rgba(239, 68, 68, 0.1); /* bg-red-500/10 */
-    color: rgb(248, 113, 113); /* text-red-400 */
-    border: 1px solid rgba(239, 68, 68, 0.2); /* border-red-500/20 */
-    border-radius: 0.25rem; /* rounded */
+  <IconButton label="Grid layout" onclick={() => onChangeLayout("grid")}>
+    {#snippet icon()}<LayoutGrid />{/snippet}
+  </IconButton>
+  <IconButton label="Force directed layout" onclick={() => onChangeLayout("cose")}>
+    {#snippet icon()}<Network />{/snippet}
+  </IconButton>
+  <IconButton label="Circle layout" onclick={() => onChangeLayout("circle")}>
+    {#snippet icon()}<Orbit />{/snippet}
+  </IconButton>
+  <IconButton label="Concentric layout" onclick={() => onChangeLayout("concentric")}>
+    {#snippet icon()}<CirclePile />{/snippet}
+  </IconButton>
+  <IconButton label="Random layout" onclick={() => onChangeLayout("random")}>
+    {#snippet icon()}<Shuffle />{/snippet}
+  </IconButton>
 
-    /* Typography */
-    font-size: 0.75rem; /* text-xs */
-    font-weight: 700; /* font-bold */
-    transition: background-color 0.2s; /* Smooth hover transition */
-  }
+  <Separator orientation="vertical" />
 
-  /* Hover State */
-  .delete-btn:hover {
-    background-color: rgba(239, 68, 68, 0.2); /* hover:bg-red-500/20 */
-  }
+  <Button variant="accent" size="sm" rounded="lg" onclick={onAddNode}>
+    {#snippet leftIcon()}<CirclePlus />{/snippet}
+    Add Node
+  </Button>
+  <IconButton label="Edit node" disabled={!hasSelection}>
+    {#snippet icon()}<Pencil />{/snippet}
+  </IconButton>
+  <IconButton label="Duplicate node" disabled={!hasSelection}>
+    {#snippet icon()}<CopyPlus />{/snippet}
+  </IconButton>
+  <IconButton
+    variant={hasSelection ? "destructive" : "ghost"}
+    label="Delete selected nodes"
+    disabled={!hasSelection}
+    onclick={onDelete}
+  >
+    {#snippet icon()}<Trash2 />{/snippet}
+  </IconButton>
 
-  :global(.close-btn:hover) {
-    color: #f87171 !important;
-    background: rgba(248, 113, 113, 0.1) !important;
-  }
-</style>
+  <Separator orientation="vertical" />
+
+  <div class="relative">
+    <Button
+      variant={activeFilters.length > 0 ? "accent" : "secondary"}
+      size="sm"
+      rounded="lg"
+      onclick={() => (filterOpen = !filterOpen)}
+    >
+      {#snippet leftIcon()}<Funnel />{/snippet}
+      Filter{activeFilters.length > 0 ? ` (${activeFilters.length})` : ""}
+    </Button>
+
+    {#if filterOpen}
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+      <div class="fixed inset-0 z-40" onclick={() => (filterOpen = false)}></div>
+      <div class="absolute left-0 top-full z-50 mt-2 min-w-48 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-2xl">
+        {#if availableLabels.length === 0}
+          <p class="px-2 py-1.5 text-xs text-subtle">No labels available</p>
+        {:else}
+          {#each availableLabels as label}
+            {@const isActive = activeFilters.includes(label)}
+            <button
+              type="button"
+              onclick={() => toggleFilter(label)}
+              class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-accent {isActive ? 'text-accent-foreground' : 'text-foreground'}"
+            >
+              <span>{label}</span>
+              {#if isActive}
+                <Check size={14} />
+              {/if}
+            </button>
+          {/each}
+          {#if activeFilters.length > 0}
+            <div class="my-1.5">
+              <Separator />
+            </div>
+            <button
+              type="button"
+              onclick={() => (activeFilters = [])}
+              class="w-full rounded-lg px-2.5 py-1 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              Clear filters
+            </button>
+          {/if}
+        {/if}
+      </div>
+    {/if}
+  </div>
+</UiToolbar>

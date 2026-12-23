@@ -5,31 +5,57 @@
   import type { Core } from "cytoscape";
   import Table from "$lib/components/Table.svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/stores";
   import { graph, createCy, setSelectionMode } from "$lib/graph/graph.svelte";
   import NodeDetails from "$lib/components/NodeDetails.svelte";
+  import TransformsPanel from "$lib/components/TransformsPanel.svelte";
+  import { getCurrentUser } from "$lib/auth";
 
-  // Svelte 5 Runes
+  const projectId = $derived($page.params.slug);
+
   let isLoading = $state(true);
   let viewMode = $state<"graph" | "table">("graph");
-  let selectedNode = $state<any>(null);
+  let selectedCount = $state(0);
+  let activeFilters = $state<string[]>([]);
 
-  async function handleDelete(data: any) {
-    // 1. Safety check: if data is null, just exit
-    if (!data) return;
+  let availableLabels = $derived([
+    ...new Set(graph.nodes.flatMap((n) => n.labels)),
+  ]);
 
-    const confirmDelete = confirm(`Delete ${data.label || 'this node'}?`);
-    if (!confirmDelete) return;
+  async function handleDelete() {
+    const targetNodes = graph.selectedNodes;
+    if (targetNodes.length === 0) return;
+
+    const msg =
+      targetNodes.length === 1
+        ? `Delete ${targetNodes[0].label || "this node"}?`
+        : `Delete ${targetNodes.length} selected nodes?`;
+
+    if (!confirm(msg)) return;
 
     try {
+      const user = getCurrentUser();
+      if (!user) {
+        await goto("/");
+        return;
+      }
+      isLoading = true;
+      const idsToDelete = targetNodes.map((n) => n.id);
       await invoke("delete_node_from_graph", {
-        idValue: data.id, // Use the passed data id
+        userId: String(user.user_id),
+        projectId,
+        ids: idsToDelete,
       });
-      selectedNode = null;
+      graph.clearSelection();
+      selectedCount = 0;
+      await graph.loadData(projectId);
       await fetchGraphData();
     } catch (e) {
-      console.error(e);
+      console.error("Bulk delete failed:", e);
+    } finally {
+      isLoading = false;
     }
-}
+  }
 
   let elements = $state<{ nodes: any[]; edges: any[] }>({
     nodes: [],
@@ -39,12 +65,8 @@
   let isSelectMode = $state(false);
   let cy: Core | null = null;
 
-  function updateSelectedNode(data: any) {
-    selectedNode = data;
-  }
-
   function closeInspector() {
-    selectedNode = null;
+    graph.clearSelection();
     cy?.$(":selected").unselect();
   }
 
@@ -53,40 +75,34 @@
     if (viewMode === "table") closeInspector();
   }
 
-  function resetGraph() {
-    fetchGraphData();
+  function toggleSelectMode() {
+    isSelectMode = !isSelectMode;
+    setSelectionMode(cy, isSelectMode);
   }
 
-  function fitGraph() {
-    cy?.fit();
-    cy?.center();
-  }
-
-  function addNode() {
-    goto("/home/projects/addNode");
-  }
-
-  function changeLayout(name: string) {
+  function updateSelectionCount() {
     if (!cy) return;
-    
-    // Define the layout configuration
-    const layout = cy.layout({
-        name: name,
-
-    });
-
-    layout.run();
-}
-
-  function onSearch() {
-    return;
+    const selected = cy.$(":selected");
+    selectedCount = selected.length;
+    // Map all selected elements to the global graph state
+    graph.selectedNodes = selected.map((node) => node.data());
   }
 
   async function fetchGraphData() {
+    const user = getCurrentUser();
+    if (!user) {
+      await goto("/");
+      return;
+    }
     try {
       isLoading = true;
-      const data: string = await invoke("fetch_graph");
+      const data: string = await invoke("fetch_graph", {
+        userId: String(user.user_id),
+        projectId,
+      });
       const graphData = JSON.parse(data);
+      graph.nodes=graphData.nodes;
+      graph.edges=graphData.edges;
 
       const newElements = { nodes: [], edges: [] };
 
@@ -96,7 +112,8 @@
           data: {
             id: node.id,
             label: node.properties.name || node.labels[0] || node.id,
-            properties: node.properties,
+            primaryLabel: node.labels[0],
+            properties: node.properties || {},
           },
           classes: node.labels.join(" "),
         });
@@ -115,7 +132,6 @@
           classes: edge.rel_type,
         });
       });
-
       elements = newElements;
     } catch (error) {
       console.error("Error fetching graph:", error);
@@ -124,45 +140,64 @@
     }
   }
 
-  function toggleSelectMode() {
-    isSelectMode = !isSelectMode;
-    setSelectionMode(cy, isSelectMode);
-  }
-
-  // To get the list of currently selected nodes
-  function getSelectedNodes() {
-    if (!cy) return [];
-    const selected = cy.$(":selected").map((ele) => ele.data());
-    console.log("Currently selected:", selected);
-    return selected;
-  }
-
   $effect(() => {
     if (!container) return;
 
-    // Cleanup old instance
     if (cy) {
       cy.destroy();
       cy = null;
     }
 
-    if (graph.elements.nodes.length > 0) {
-      tick().then(() => {
-        cy = createCy(container!, graph.elements);
+    if (!graph.elements.nodes.length) return;
 
-        cy.on("tap", "node", (evt) => {
-          graph.selectNode(evt.target.data());
-        });
+    tick().then(() => {
+      cy = createCy(container!, graph.elements);
+      
+      // Re-apply existing filters immediately upon recreation
+      applyFilters();
 
-        cy.on("tap", (evt) => {
-          if (evt.target === cy) graph.clearSelection();
-        });
+      cy.on("select unselect", () => updateSelectionCount());
+      cy.on("tap", (evt) => {
+        if (evt.target === cy) {
+          graph.clearSelection();
+          updateSelectionCount();
+        }
       });
-    }
+    });
   });
 
-  onMount(async () => {
-    graph.loadData();
+  // Effect B: Filtering (Reactive to activeFilters)
+  $effect(() => {
+    // Dependency: this effect re-runs whenever activeFilters changes
+    const _ = activeFilters; 
+    applyFilters();
+  });
+
+  // Helper function to handle the actual styling
+  function applyFilters() {
+    if (!cy) return; // The crucial guard
+
+    cy.batch(() => {
+      if (activeFilters.length === 0) {
+        cy.elements().style("display", "element");
+      } else {
+        cy.elements().style("display", "none");
+        // Selector: matches nodes with ANY of the active labels as classes
+        const selector = activeFilters.map((l) => `node.${l}`).join(", ");
+        const matchingNodes = cy.$(selector);
+
+        matchingNodes.style("display", "element");
+        matchingNodes.connectedEdges().style("display", "element");
+      }
+    });
+  }
+
+  onMount(() => {
+    graph.nodes = [];
+    graph.edges = [];
+    graph.clearSelection();
+    graph.loadData(projectId);
+    fetchGraphData();
   });
 
   onDestroy(() => {
@@ -171,72 +206,56 @@
 </script>
 
 <div
-  class="w-screen h-screen relative flex flex-col bg-[#0f171a] overflow-hidden"
+  class="w-screen h-screen relative flex flex-col bg-background overflow-hidden"
 >
-  <div
-    class="h-16 bg-[#1a2a26] border-b border-white/10 shrink-0 z-30"
-  >
+  <div class="shrink-0 z-30">
     <Toolbar
-      {onSearch}
       {isSelectMode}
-      {selectedNode}
+      {selectedCount}
+      selectedNode={graph.selectedNode}
       onToggleView={toggleView}
-      onReset={resetGraph}
-      onFit={fitGraph}
-      onAddNode={addNode}
       onToggleSelect={toggleSelectMode}
-      onChangeLayout={changeLayout}
-      onDelete={() => handleDelete(selectedNode)}
+      onDelete={handleDelete}
+      onReset={() => fetchGraphData()}
+      onFit={() => cy?.fit()}
+      onChangeLayout={(n) => cy?.layout({ name: n }).run()}
+      onAddNode={() => goto(`/home/projects/addNode?projectId=${encodeURIComponent(projectId)}`)}
+      onSearch={() => goto("search")}
+      zoomIn={() => cy?.zoom(cy.zoom() * 1.2)}
+      zoomOut={() => cy?.zoom(cy.zoom() * 0.8)}
+      {availableLabels}
+      bind:activeFilters
     />
   </div>
 
-  <div class="relative grow w-full h-full flex overflow-hidden">
-    <aside></aside>
-
-    <div
-      bind:this={container}
-      class="w-full h-full bg-[#0c1113] transition-opacity duration-300"
-      class:hidden={viewMode !== "graph"}
-      class:opacity-50={isLoading}
-    ></div>
-
-    {#if viewMode === "table"}
-      <div class="absolute inset-0 z-10 bg-[#0f171a]">
-        <Table bind:data={elements} />
-      </div>
-    {/if}
-
-    {#if isLoading}
-      <div
-        class="absolute inset-0 z-50 flex flex-col items-center justify-center backdrop-blur-sm bg-black/20"
-      >
-        <div
-          class="w-12 h-12 border-4 border-teal-500/20 border-t-teal-500 rounded-full animate-spin"
-        ></div>
-        <p class="mt-4 text-teal-500 font-medium animate-pulse">
-          Loading Graph Data...
-        </p>
-      </div>
-    {/if}
-
+  <div class="relative grow w-full min-h-0 flex overflow-hidden">
     <NodeDetails />
+
+    <div class="relative min-w-0 flex-1 h-full overflow-hidden">
+      <div
+        bind:this={container}
+        class="w-full h-full bg-muted"
+        class:hidden={viewMode !== "graph"}
+        class:opacity-50={isLoading}
+      ></div>
+
+      {#if viewMode === "table"}
+        <div class="absolute inset-0 z-10 bg-background">
+          <Table bind:data={elements} />
+        </div>
+      {/if}
+
+      {#if isLoading}
+        <div
+          class="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/20"
+        >
+          <div
+            class="w-12 h-12 border-4 border-primary/20 border-t-ring rounded-full animate-spin"
+          ></div>
+        </div>
+      {/if}
+    </div>
+
+    <TransformsPanel />
   </div>
 </div>
-
-
-<style>
-  :global(.hidden) {
-    display: none !important;
-  }
-
-  ::-webkit-scrollbar {
-    width: 4px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.1);
-    border-radius: 10px;
-  }
-</style>

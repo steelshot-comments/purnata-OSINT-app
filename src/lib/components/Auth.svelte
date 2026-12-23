@@ -1,24 +1,31 @@
 <script lang="ts">
-  import { ShieldCheck, ArrowLeft, KeyRound } from "lucide-svelte";
+  import { ArrowLeft } from "lucide-svelte";
   import { fly } from "svelte/transition";
   import { invoke } from "@tauri-apps/api/core";
+  import {
+    Button,
+    Card,
+    CardHeader,
+    CardTitle,
+    CardDescription,
+    CardContent,
+    Input,
+    Label,
+  } from "$lib/components/primitives";
 
-  // Svelte 5 Props
   let { mode = "challenge", mfaTicket = "", sessionToken = "", onComplete, onCancel } = $props<{
     mode: "setup" | "challenge";
-    mfaTicket?: string;    // Used for challenge
-    sessionToken?: string; // Used for setup
+    mfaTicket?: string;
+    sessionToken?: string;
     onComplete: () => void;
     onCancel: () => void;
   }>();
 
-  // Component State
   let loading = $state(false);
   let code = $state("");
   let qrSvg = $state("");
   let factorId = $state("");
 
-  // Step 1 of Setup: Request QR Code from Supabase
   async function fetchEnrollment() {
     try {
       const data: any = await invoke("enroll_mfa", { sessionToken });
@@ -29,7 +36,6 @@
     }
   }
 
-  // Effect to fetch QR code if we are in setup mode
   $effect(() => {
     if (mode === "setup" && !qrSvg) {
       fetchEnrollment();
@@ -53,49 +59,57 @@
   }
 </script>
 
-<div in:fly={{ x: 20 }} class="flex flex-col gap-4 text-center">
-  <button onclick={onCancel} class="text-teal-400 flex items-center gap-2 text-sm mb-2 hover:underline">
-    <ArrowLeft size={16} /> Back to login
-  </button>
+<div in:fly={{ x: 20 }}>
+  <Card>
+    <CardHeader>
+      <div class="mb-2 flex justify-start">
+        <Button variant="link" size="sm" onclick={onCancel}>
+          {#snippet leftIcon()}<ArrowLeft />{/snippet}
+          Back to login
+        </Button>
+      </div>
+      <CardTitle>
+        {mode === "setup" ? "Secure Your Account" : "Two-Factor Auth"}
+      </CardTitle>
+      <CardDescription>
+        {mode === "setup"
+          ? "Scan this code with your authenticator app."
+          : "Enter the 6-digit code from your app."}
+      </CardDescription>
+    </CardHeader>
 
-  <h2 class="text-white text-2xl font-bold">
-    {mode === "setup" ? "Secure Your Account" : "Two-Factor Auth"}
-  </h2>
-  
-  <p class="text-gray-400 text-sm">
-    {mode === "setup" 
-      ? "Scan this code with your authenticator app." 
-      : "Enter the 6-digit code from your app."}
-  </p>
+    <CardContent>
+      <div class="flex flex-col gap-4">
+        {#if mode === "setup" && qrSvg}
+          <div class="qr-container mx-auto flex w-fit justify-center rounded-xl bg-white p-4 shadow-xl">
+            {@html qrSvg}
+          </div>
+        {/if}
 
-  {#if mode === "setup" && qrSvg}
-    <div class="bg-white p-4 rounded-xl shadow-2xl flex justify-center mx-auto w-fit qr-container">
-      {@html qrSvg}
-    </div>
-  {/if}
+        <div class="flex flex-col gap-1.5">
+          <Label for="mfa-code">Verification Code</Label>
+          <Input
+            id="mfa-code"
+            maxlength={6}
+            bind:value={code}
+            placeholder="000000"
+          />
+        </div>
 
-  <div class="bg-white rounded-xl shadow-2xl flex items-center p-4 gap-4 mt-2">
-    {#if mode === "setup"}
-      <ShieldCheck size={20} class="text-gray-600" />
-    {:else}
-      <KeyRound size={20} class="text-gray-600" />
-    {/if}
-    <input
-      type="text"
-      maxlength="6"
-      bind:value={code}
-      placeholder="000000"
-      class="grow outline-none text-gray-800 text-2xl tracking-[0.5em] font-mono"
-    />
-  </div>
-
-  <button
-    onclick={verify}
-    disabled={code.length < 6 || loading}
-    class="w-full py-4 bg-teal-500 text-white font-bold rounded-xl shadow-lg hover:bg-teal-400 disabled:opacity-50 transition-all"
-  >
-    {loading ? "Verifying..." : "Confirm & Continue"}
-  </button>
+        <Button
+          size="lg"
+          rounded="xl"
+          fullWidth
+          onclick={verify}
+          disabled={code.length < 6}
+          {loading}
+          loadingText="Verifying..."
+        >
+          Confirm & Continue
+        </Button>
+      </div>
+    </CardContent>
+  </Card>
 </div>
 
 <style>
